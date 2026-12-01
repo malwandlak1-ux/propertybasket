@@ -594,6 +594,7 @@ Each agent sends and receives WhatsApp from **their own WhatsApp Business number
 ## Trust Account, Banking, Debit Orders
 
 - **Agency trust account** — `agencies` table has `trust_account_holder`, `trust_account_type`, `trust_account_auditor`, `trust_practice_number`, `trust_account_verified_at`. Set via `/agency/trust-account`. Required by Section 54 PPA.
+- **Property Owners (agency)** — `/agency/landlords` (`Agency\LandlordsController`, page `Agency/Landlords.tsx`) is labelled **Property Owners**: owners who gave the agency a mandate to market or manage their property, stored in `managed_landlords` (no login). Each has a mandate (`mandate_type` rental_management|letting_only|sale|sale_and_rental, `mandate_kind` sole|open, `mandate_start`, `mandate_end`); `ManagedLandlord::mandateStatus()` gives none|active|expiring (≤30 days)|expired, shown per owner and as a page banner. Distinct from self-service **Landlords** (`landlords` table, User accounts, own dashboard). Lease documents still say "Landlord" (legal term).
 - **Landlord banking** — `landlords` table extended with bank fields. `Landlord::hasBankingDetails()` gates downstream payout flows.
 - **Tenant debit orders** — `debit_orders` table (mandate + status). `<DebitOrderModal>` posts to `Tenant\DebitOrderController`.
 - **Agency private contractors** — `contractors.created_by_agency_id` lets an agency keep a private roster, filtered against the marketplace on `/agency/contractors`.

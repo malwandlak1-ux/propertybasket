@@ -49,7 +49,7 @@ class AgentsController extends Controller
             ->get()
             ->keyBy('agent_id');
 
-        $rows = $pivots->map(function (AgencyAgent $p) use ($listingCounts, $mtdCommissions) {
+        $rows = $pivots->map(function (AgencyAgent $p) use ($listingCounts, $mtdCommissions, $agency) {
             $stats = $mtdCommissions->get($p->user_id);
             $ffcStatus = $this->ffcStatus($p->ffc_expires_at);
             $paystackStatus = match (true) {
@@ -77,6 +77,9 @@ class AgentsController extends Controller
                     'days_left' => $ffcStatus['days_left'],
                 ],
                 'paystack' => $paystackStatus,
+                // The owner's own agent row can't be deleted from here.
+                'can_remove' => (int) $p->user_id !== (int) $agency->user_id,
+                'workload' => \App\Services\Agency\RemoveAgent::workload($agency, (int) $p->user_id),
             ];
         })->values();
 
@@ -109,6 +112,40 @@ class AgentsController extends Controller
                 'pending' => $rows->where('status', 'pending')->count(),
             ],
         ]);
+    }
+
+    /**
+     * DELETE /agency/agents/{agencyAgent} — remove an agent from the agency
+     * (their live work goes to `transfer_to`, or is left unassigned).
+     */
+    public function destroy(Request $request, AgencyAgent $agencyAgent, \App\Services\Agency\RemoveAgent $remover): RedirectResponse
+    {
+        $agency = $this->resolveAgency($request);
+        abort_unless((int) $agencyAgent->agency_id === (int) $agency->id, 404);
+        if ((int) $agencyAgent->user_id === (int) $agency->user_id) {
+            return back()->with('error', 'The agency owner can’t be deleted as an agent.');
+        }
+
+        $data = $request->validate([
+            'transfer_to' => ['nullable', 'integer', Rule::exists('agency_agents', 'user_id')
+                ->where('agency_id', $agency->id)->where('status', 'active')],
+        ]);
+        $to = isset($data['transfer_to']) && (int) $data['transfer_to'] !== (int) $agencyAgent->user_id ? (int) $data['transfer_to'] : null;
+        $name = $agencyAgent->user?->name ?? 'The agent';
+
+        $result = $remover->remove($agency, $agencyAgent, $to);
+
+        $toName = $to ? \App\Models\User::find($to)?->name : null;
+        $moved = $result['moved'];
+        $what = array_filter([
+            $moved['listings'] ? "{$moved['listings']} listing" . ($moved['listings'] === 1 ? '' : 's') : null,
+            $moved['leads'] ? "{$moved['leads']} open lead" . ($moved['leads'] === 1 ? '' : 's') : null,
+            $moved['leases'] ? "{$moved['leases']} lease" . ($moved['leases'] === 1 ? '' : 's') : null,
+            $moved['farming'] ? "{$moved['farming']} farming contact" . ($moved['farming'] === 1 ? '' : 's') : null,
+        ]);
+
+        return back()->with('success', "{$name} was " . ($result['account_closed'] ? 'deleted and can no longer sign in' : 'removed from the agency')
+            . ($what ? '. ' . ucfirst(implode(', ', $what)) . ($toName ? " moved to {$toName}." : ' left unassigned.') : '.'));
     }
 
     public function invite(Request $request): RedirectResponse

@@ -1,5 +1,7 @@
-import { useState } from 'react';
-import { Head, usePage } from '@inertiajs/react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { Head, router, usePage } from '@inertiajs/react';
+import { Spinner } from '@/Components/Skeleton';
 import AgencyLayout from '@/Layouts/AgencyLayout';
 import InviteAgentModal from '@/Components/InviteAgentModal';
 import { Card, KpiCard, PageHeader, btnOutline, btnPrimary } from '@/Components/Dashboard/Charts';
@@ -19,6 +21,8 @@ type Agent = {
     mtd_commission: number;
     ffc: { status: 'valid' | 'expiring' | 'expired' | 'pending'; expires_at: string | null; days_left: number | null };
     paystack: 'linked' | 'missing' | 'pending';
+    can_remove: boolean;
+    workload: { listings: number; open_leads: number; leases: number; farming: number };
 };
 
 type Invite = { id: number; email: string; expires_at: string | null; created_at: string };
@@ -81,6 +85,7 @@ export default function Agents({ agency, agents, leaderboard, pending_invites, t
     const [filter, setFilter] = useState<string>('all');
     const [search, setSearch] = useState<string>('');
     const [inviteOpen, setInviteOpen] = useState(false);
+    const [deleting, setDeleting] = useState<Agent | null>(null);
 
     const filtered = agents.filter((a) => {
         if (filter === 'active' && a.status !== 'active') return false;
@@ -120,6 +125,11 @@ export default function Agents({ agency, agents, leaderboard, pending_invites, t
                 {flash?.success && (
                     <div className="mb-4 rounded-lg bg-success/10 border border-success/30 text-success px-4 py-3 text-[13px]">
                         {flash.success}
+                    </div>
+                )}
+                {flash?.error && (
+                    <div className="mb-4 rounded-lg bg-danger/10 border border-danger/30 text-danger px-4 py-3 text-[13px]">
+                        {flash.error}
                     </div>
                 )}
 
@@ -242,7 +252,7 @@ export default function Agents({ agency, agents, leaderboard, pending_invites, t
                                             <td className="pr-4"><FfcBadge ffc={a.ffc} /></td>
                                             <td className="pr-4"><PaystackBadge status={a.paystack} /></td>
                                             <td className="text-right pr-5">
-                                                <button type="button" className="text-ink-400 hover:text-ink-900" title="More actions">⋯</button>
+                                                <AgentActions agent={a} onDelete={() => setDeleting(a)} />
                                             </td>
                                         </tr>
                                     ))
@@ -270,6 +280,13 @@ export default function Agents({ agency, agents, leaderboard, pending_invites, t
                 )}
 
                 {inviteOpen && <InviteAgentModal onClose={() => setInviteOpen(false)} />}
+                {deleting && (
+                    <DeleteAgentModal
+                        agent={deleting}
+                        others={agents.filter((x) => x.id !== deleting.id && x.status === 'active')}
+                        onClose={() => setDeleting(null)}
+                    />
+                )}
             </section>
         </AgencyLayout>
     );
@@ -318,3 +335,106 @@ function Podium({ agent, rank }: { agent: Agent | undefined; rank: 1 | 2 | 3 }) 
     );
 }
 
+
+/** The ⋯ menu on an agent row. Rendered in a portal so the table's horizontal scroll can't clip it. */
+function AgentActions({ agent, onDelete }: { agent: Agent; onDelete: () => void }) {
+    const btn = useRef<HTMLButtonElement>(null);
+    const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+
+    useEffect(() => {
+        if (!pos) return;
+        const close = () => setPos(null);
+        window.addEventListener('scroll', close, true);
+        window.addEventListener('resize', close);
+        document.addEventListener('keydown', (e) => e.key === 'Escape' && close(), { once: true });
+        return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close); };
+    }, [pos]);
+
+    function toggle() {
+        if (pos) { setPos(null); return; }
+        const r = btn.current!.getBoundingClientRect();
+        setPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+    }
+
+    return (
+        <>
+            <button ref={btn} type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={!!pos}
+                className="w-8 h-8 inline-flex items-center justify-center rounded-full text-ink-400 hover:text-ink-900 hover:bg-ink-100" title="More actions">⋯</button>
+            {pos && createPortal(
+                <>
+                    <div className="fixed inset-0 z-40" onClick={() => setPos(null)} />
+                    <div role="menu" className="fixed z-50 min-w-[200px] bg-white rounded-xl border border-ink-200 shadow-lift py-1.5 text-[13px]" style={{ top: pos.top, right: pos.right }}>
+                        {agent.email && (
+                            <a role="menuitem" href={`mailto:${agent.email}`} className="block px-4 py-2 hover:bg-ink-50" onClick={() => setPos(null)}>Email {agent.name.split(' ')[0]}</a>
+                        )}
+                        {agent.can_remove ? (
+                            <button role="menuitem" type="button" onClick={() => { setPos(null); onDelete(); }}
+                                className="w-full text-left px-4 py-2 text-danger font-semibold hover:bg-danger/10">Delete agent…</button>
+                        ) : (
+                            <div className="px-4 py-2 text-ink-400 text-[12px]">The agency owner can’t be deleted here</div>
+                        )}
+                    </div>
+                </>,
+                document.body,
+            )}
+        </>
+    );
+}
+
+function DeleteAgentModal({ agent, others, onClose }: { agent: Agent; others: Agent[]; onClose: () => void }) {
+    const [to, setTo] = useState<number | ''>(others.length === 1 ? others[0].user_id : '');
+    const [busy, setBusy] = useState(false);
+    const w = agent.workload;
+    const items = [
+        w.listings && `${w.listings} active listing${w.listings === 1 ? '' : 's'}`,
+        w.open_leads && `${w.open_leads} open lead${w.open_leads === 1 ? '' : 's'}`,
+        w.leases && `${w.leases} active lease${w.leases === 1 ? '' : 's'}`,
+        w.farming && `${w.farming} farming contact${w.farming === 1 ? '' : 's'}`,
+    ].filter(Boolean) as string[];
+
+    function submit() {
+        setBusy(true);
+        router.delete(`/agency/agents/${agent.id}`, {
+            data: { transfer_to: to || null },
+            preserveScroll: true,
+            onSuccess: onClose,
+            onFinish: () => setBusy(false),
+        });
+    }
+
+    return createPortal(
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="del-agent-title">
+            <div className="absolute inset-0 bg-ink-900/50" onClick={busy ? undefined : onClose} />
+            <div className="relative w-full max-w-[460px] bg-white rounded-2xl shadow-lift p-6">
+                <h2 id="del-agent-title" className="text-[18px] font-semibold tracking-tight">Delete {agent.name}?</h2>
+                <p className="text-[13px] text-ink-600 mt-2">
+                    They’ll be removed from the agency and can no longer sign in, unless they also work for another agency on Property Basket.
+                    Their commissions and closed deals stay in your records.
+                </p>
+
+                <div className="mt-4 rounded-xl bg-ink-50 border border-ink-200 p-4">
+                    <label className="block text-[12.5px] font-semibold" htmlFor="del-agent-to">Hand their work to</label>
+                    <select id="del-agent-to" value={to} onChange={(e) => setTo(e.target.value ? Number(e.target.value) : '')}
+                        className="mt-1.5 w-full text-[13px] bg-white border border-ink-200 rounded-lg px-3 py-2 focus:outline-none focus:border-brand-300 focus:ring-4 focus:ring-brand-100">
+                        <option value="">Nobody: leave it unassigned</option>
+                        {others.map((o) => <option key={o.id} value={o.user_id}>{o.name}</option>)}
+                    </select>
+                    <p className="text-[12px] text-ink-500 mt-2">
+                        {items.length ? `Moves ${items.join(', ')}.` : 'They have no active listings, leads or leases.'}
+                        {w.farming > 0 && !to ? ' Farming contacts only move to a person; without one they stay with the deleted agent.' : ''}
+                        {' '}Their WhatsApp number is disconnected from the platform.
+                    </p>
+                </div>
+
+                <div className="mt-5 flex justify-end gap-2">
+                    <button type="button" className={btnOutline} onClick={onClose} disabled={busy}>Cancel</button>
+                    <button type="button" onClick={submit} disabled={busy}
+                        className="inline-flex items-center justify-center gap-2 rounded-full bg-danger text-white px-4 py-2.5 text-[13px] font-semibold hover:opacity-90 disabled:opacity-60 min-w-[130px]">
+                        {busy ? <><Spinner size={14} />Deleting…</> : 'Delete agent'}
+                    </button>
+                </div>
+            </div>
+        </div>,
+        document.body,
+    );
+}

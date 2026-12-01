@@ -137,6 +137,7 @@ Route::middleware('auth')->group(function () {
 
         Route::get('agents', [\App\Http\Controllers\Agency\AgentsController::class, 'index'])->name('agents.index');
         Route::post('agents/invite', [\App\Http\Controllers\Agency\AgentsController::class, 'invite'])->name('agents.invite');
+        Route::delete('agents/{agencyAgent}', [\App\Http\Controllers\Agency\AgentsController::class, 'destroy'])->name('agents.destroy');
 
         Route::get('tenants', [\App\Http\Controllers\Agency\TenantsController::class, 'index'])->name('tenants.index');
         // Tenants → Applications: self-service rental application links.

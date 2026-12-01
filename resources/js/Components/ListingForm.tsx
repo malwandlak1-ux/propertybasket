@@ -506,7 +506,7 @@ export default function ListingForm({
             {/* Step 7 — private: never shown on the published listing */}
             {showOwner && (
                 <Step n={7} title="Property Owner & Mandate" subtitle="Who gave you the mandate, and its terms. Kept private between you and the agency: it never appears on the published listing.">
-                    <div className="flex gap-2 mb-4">
+                    <div className="grid grid-cols-2 gap-3 mb-4 max-w-md">
                         <TypeButton active={ownerMode === 'existing'} onClick={() => setOwnerMode('existing')} label="Existing owner" />
                         <TypeButton active={ownerMode === 'new'} onClick={() => setOwnerMode('new')} label="New owner" />
                     </div>

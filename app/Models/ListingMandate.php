@@ -83,6 +83,13 @@ class ListingMandate extends Model
         ];
     }
 
+    /** Who may open the signed document: anyone who may edit it, plus the owner themself (read-only). */
+    public function viewableBy(User $user): bool
+    {
+        return $this->visibleTo($user)
+            || ManagedLandlord::whereKey($this->managed_landlord_id)->where('user_id', $user->id)->exists();
+    }
+
     /** Agency admin of the agency, or the listing's agent / the agent who captured it. */
     public function visibleTo(User $user): bool
     {

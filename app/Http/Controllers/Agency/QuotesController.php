@@ -8,6 +8,7 @@ use App\Models\Agency;
 use App\Models\Listing;
 use App\Models\MaintenanceQuote;
 use App\Services\MaintenanceWorkflow;
+use App\Services\Owner\OwnerApprovals;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -21,7 +22,7 @@ class QuotesController extends Controller
      * GET /agency/maintenance/quotes — pending quotes on the agency's
      * maintenance requests, waiting for accept/reject.
      */
-    public function index(Request $request): Response
+    public function index(Request $request, OwnerApprovals $approvals): Response
     {
         $agency = $this->resolveAgency($request);
 
@@ -36,6 +37,12 @@ class QuotesController extends Controller
             ->limit(50)
             ->get()
             ->map(fn ($q) => [
+                // Property owner approval (owners with a portal login approve quotes above their limit).
+                'owner_rule'      => $q->status === 'sent' ? $approvals->rule($q) : null,
+                'owner_name'      => $approvals->ownerFor($q)?->name,
+                'owner_status'    => $q->owner_status,
+                'owner_comment'   => $q->owner_comment,
+                'can_accept'      => $q->status === 'sent' && $approvals->canAccept($q),
                 'id'              => $q->id,
                 'reference'       => 'QT-' . str_pad((string) $q->id, 6, '0', STR_PAD_LEFT),
                 'job_id'          => $q->maintenance_request_id,
@@ -75,9 +82,35 @@ class QuotesController extends Controller
             'Only quotes that are awaiting review can be accepted.',
         );
 
+        $approvals = app(OwnerApprovals::class);
+        if (! $approvals->canAccept($quote)) {
+            return back()->with('error', $quote->owner_status === 'declined'
+                ? "The owner declined {$this->ref($quote)}. Get another quote or discuss it with them first."
+                : "{$this->ref($quote)} needs the property owner's approval first. Send it to the owner.");
+        }
+
         app(MaintenanceWorkflow::class)->acceptQuote($quote);
+        $approvals->informAfterAccept($quote);
 
         return back()->with('success', "Quote {$this->ref($quote)} accepted — the contractor can now schedule the job.");
+    }
+
+    /**
+     * POST /agency/maintenance/quotes/{quote}/send-to-owner — ask the
+     * property owner to approve the quote before a contractor is appointed.
+     */
+    public function sendToOwner(Request $request, MaintenanceQuote $quote, OwnerApprovals $approvals): RedirectResponse
+    {
+        $agency = $this->resolveAgency($request);
+        $this->authoriseQuoteForAgency($quote, $agency);
+        abort_unless($quote->status === 'sent', 422, 'Only quotes awaiting review can be sent to the owner.');
+        if ($approvals->rule($quote) === 'none') {
+            return back()->with('error', 'This property’s owner has no portal login yet. Invite them from Property Owners first.');
+        }
+
+        $approvals->sendToOwner($quote);
+
+        return back()->with('success', "Quote {$this->ref($quote)} sent to the owner for approval.");
     }
 
     /**

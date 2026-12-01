@@ -10,6 +10,8 @@ enum Role: string
     case Landlord = 'landlord';
     case Tenant = 'tenant';
     case Contractor = 'contractor';
+    /** A property owner who gave an agency a mandate; invited by an agent (no self sign-up). */
+    case Owner = 'owner';
 
     public function label(): string
     {
@@ -20,6 +22,7 @@ enum Role: string
             self::Landlord => 'Landlord',
             self::Tenant => 'Tenant',
             self::Contractor => 'Contractor',
+            self::Owner => 'Property Owner',
         };
     }
 

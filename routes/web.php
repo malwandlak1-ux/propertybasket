@@ -173,6 +173,7 @@ Route::middleware('auth')->group(function () {
         Route::get('maintenance/quotes',                  [\App\Http\Controllers\Agency\QuotesController::class, 'index'])->name('maintenance.quotes.index');
         Route::post('maintenance/quotes/{quote}/accept',  [\App\Http\Controllers\Agency\QuotesController::class, 'accept'])->name('maintenance.quotes.accept');
         Route::post('maintenance/quotes/{quote}/reject',  [\App\Http\Controllers\Agency\QuotesController::class, 'reject'])->name('maintenance.quotes.reject');
+        Route::post('maintenance/quotes/{quote}/send-to-owner', [\App\Http\Controllers\Agency\QuotesController::class, 'sendToOwner'])->name('maintenance.quotes.owner');
 
         Route::get('commissions', [\App\Http\Controllers\Agency\CommissionController::class, 'index'])->name('commissions.index');
         Route::post('commissions/approve', [\App\Http\Controllers\Agency\CommissionController::class, 'approve'])->name('commissions.approve');
@@ -195,6 +196,8 @@ Route::middleware('auth')->group(function () {
         Route::post('landlords/link-property',        [\App\Http\Controllers\Agency\LandlordsController::class, 'linkProperty'])->name('landlords.link');
         Route::post('landlords/properties/{listing}/unlink', [\App\Http\Controllers\Agency\LandlordsController::class, 'unlinkProperty'])->name('landlords.unlink');
         Route::post('landlords/run-payout',           [\App\Http\Controllers\Agency\LandlordsController::class, 'runMonthlyPayout'])->name('landlords.payout');
+        Route::post('landlords/{managedLandlord}/verify-bank', [\App\Http\Controllers\Agency\LandlordsController::class, 'verifyBank'])->name('landlords.verify-bank');
+        Route::get('landlords/{managedLandlord}/bank-letter',  [\App\Http\Controllers\Agency\LandlordsController::class, 'bankLetter'])->name('landlords.bank-letter');
 
         // Generated agency website ({subdomain}.propertybasket.co.za) — served by routes/sites.php.
         Route::middleware(\App\Http\Middleware\EnsureAgencySitesEnabled::class)->group(function () {
@@ -503,6 +506,31 @@ Route::middleware('auth')->group(function () {
         Route::patch('settings/password',[Tenant\SettingsController::class, 'updatePassword'])->name('settings.password');
         Route::patch('settings/banking', [Tenant\SettingsController::class, 'updateBanking'])->name('settings.banking');
     });
+
+    // ── Property Owner portal (owners invited by their agent) ─────────────
+    Route::prefix('owner')->name('owner.')->middleware('owner_portal')->group(function () {
+        $o = \App\Http\Controllers\Owner\OwnerPortalController::class;
+        Route::get('/',                         [$o, 'overview'])->name('overview');
+        Route::get('properties',                [$o, 'properties'])->name('properties');
+        Route::get('finance',                   [$o, 'finance'])->name('finance');
+        Route::post('expenses',                 [$o, 'storeExpense'])->name('expenses.store');
+        Route::delete('expenses/{expense}',     [$o, 'destroyExpense'])->name('expenses.destroy');
+        Route::get('expenses/{expense}/receipt',[$o, 'expenseReceipt'])->name('expenses.receipt');
+        Route::get('statements/{period}.pdf',   [$o, 'statement'])->name('statements');
+        Route::get('maintenance',               [$o, 'maintenance'])->name('maintenance');
+        Route::post('maintenance/quotes/{quote}/decide', [$o, 'decide'])->middleware('throttle:30,1')->name('quotes.decide');
+        Route::post('approval-limit',           [$o, 'updateLimit'])->name('limit');
+        Route::get('documents',                 [$o, 'documents'])->name('documents');
+        Route::get('leases/{lease}/agreement.pdf',          [$o, 'leaseAgreement'])->name('leases.agreement');
+        Route::get('inspections/{inspection}/report.pdf',   [$o, 'inspectionReport'])->name('inspections.report');
+        Route::get('banking',                   [$o, 'banking'])->name('banking');
+        Route::post('banking',                  [$o, 'updateBanking'])->middleware('throttle:6,1')->name('banking.update');
+        Route::get('messages',                  [\App\Http\Controllers\Owner\MessagesController::class, 'index'])->name('messages');
+        Route::post('messages/{conversation}',  [\App\Http\Controllers\Owner\MessagesController::class, 'store'])->name('messages.store');
+    });
+
+    // Invite a property owner to the portal (their agent or the agency admin).
+    Route::post('owners/{managedLandlord}/invite', \App\Http\Controllers\InviteOwnerController::class)->middleware('throttle:10,1')->name('owners.invite');
 });
 
 // ---- LOCAL-ONLY: render any notification email as HTML for visual preview.

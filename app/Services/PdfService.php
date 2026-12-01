@@ -155,6 +155,27 @@ class PdfService
         return $download ? $pdf->download($filename) : $pdf->stream($filename);
     }
 
+    /**
+     * Property Owner portal statement: gross rent with deductions (agency
+     * commission, maintenance, own expenses) for a month ("YYYY-MM") or a
+     * year summary ("YYYY", for the owner's tax return). $statement comes
+     * from {@see \App\Services\Owner\OwnerPortal::year()}.
+     */
+    public function ownerStatement(\App\Models\User $owner, array $statement, string $period, bool $download = false): Response
+    {
+        $isMonth = strlen($period) === 7;
+        $pdf = Pdf::loadView('pdfs.owner-statement', [
+            'statement'   => $statement,
+            'ownerName'   => $owner->name,
+            'ownerEmail'  => $owner->email,
+            'periodLabel' => $isMonth ? \Carbon\Carbon::parse($period . '-01')->format('F Y') : "1 January – " . ((int) $period === (int) now()->year ? now()->format('d F') : '31 December') . " {$period}",
+            'isMonth'     => $isMonth,
+        ])->setPaper('A4');
+        $filename = 'owner-statement-' . $period . '.pdf';
+
+        return $download ? $pdf->download($filename) : $pdf->stream($filename);
+    }
+
     public function inspectionReport(Inspection $inspection, bool $download = false): Response
     {
         $inspection->loadMissing(['lease.listing', 'tenant', 'conductor']);

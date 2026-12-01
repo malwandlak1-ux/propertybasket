@@ -18,10 +18,47 @@ class ManagedLandlord extends Model
     use SoftDeletes;
 
     protected $fillable = [
-        'agency_id', 'name', 'email', 'phone',
+        'agency_id', 'name', 'email', 'phone', 'approval_limit',
         'bank_name', 'bank_account_holder', 'bank_account_number',
         'bank_branch_code', 'bank_account_type', 'paystack_recipient_code',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'approval_limit'   => 'decimal:2',
+            'invited_at'       => 'datetime',
+            'bank_changed_at'  => 'datetime',
+            'bank_verified_at' => 'datetime',
+        ];
+    }
+
+    /** The owner's portal login, once they accepted an agent's invitation. */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function expenses(): HasMany
+    {
+        return $this->hasMany(OwnerExpense::class);
+    }
+
+    /**
+     * The owner changed their bank details in the portal and the agency hasn't
+     * verified them yet: payouts are held until it does (anti-fraud).
+     */
+    public function bankAwaitingVerification(): bool
+    {
+        return $this->bank_changed_at !== null
+            && ($this->bank_verified_at === null || $this->bank_verified_at->lt($this->bank_changed_at));
+    }
+
+    /** Masked account number for display (never send the full number to a browser). */
+    public function maskedAccount(): ?string
+    {
+        return $this->bank_account_number ? '•••• ' . substr($this->bank_account_number, -4) : null;
+    }
 
     /** Mandates per listing (see {@see ListingMandate}). */
     public function mandates(): HasMany

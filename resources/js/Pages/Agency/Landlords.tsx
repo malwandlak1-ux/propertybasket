@@ -27,6 +27,12 @@ type Landlord = {
     phone: string | null;
     mandates: MandateRow[];
     has_banking: boolean;
+    portal: 'none' | 'invited' | 'active';
+    invited_at: string | null;
+    approval_limit: number | null;
+    bank_awaiting_verification: boolean;
+    bank_changed_at: string | null;
+    bank_letter_url: string | null;
     bank_name: string | null;
     bank_account_holder: string | null;
     bank_account_masked: string | null;
@@ -67,6 +73,13 @@ export default function Landlords({ agency, landlords, totals, available_listing
     const [linkFor, setLinkFor] = useState<Landlord | null>(null);
     const [splitFor, setSplitFor] = useState<{ owner: Landlord; prop: Property } | null>(null);
     const [running, setRunning] = useState(false);
+
+    function inviteOwner(o: Landlord) {
+        const email = o.email || prompt(`Email address for ${o.name}:`) || '';
+        if (! email) return;
+        if (! confirm(`Send ${o.name} an invitation to the Property Owner portal at ${email}?`)) return;
+        router.post(`/owners/${o.id}/invite`, { email }, { preserveScroll: true });
+    }
 
     function runBatch() {
         if (running) return;
@@ -157,7 +170,11 @@ export default function Landlords({ agency, landlords, totals, available_listing
                             <div key={l.id} className="bg-white rounded-2xl border border-ink-200/60 shadow-soft p-5 pb-rise">
                                 <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
                                     <div>
-                                        <h3 className="text-[15px] font-semibold tracking-tight">{l.name}</h3>
+                                        <h3 className="text-[15px] font-semibold tracking-tight flex flex-wrap items-center gap-2">
+                                            {l.name}
+                                            {l.portal === 'active' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success">PORTAL ACTIVE</span>}
+                                            {l.portal === 'invited' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">INVITED {l.invited_at}</span>}
+                                        </h3>
                                         <p className="text-[12.5px] text-ink-500 mt-0.5">
                                             {l.email || 'no email'} · {l.phone || 'no tel'}
                                         </p>
@@ -166,8 +183,18 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                                 ? <span className="text-success font-semibold">Banking ✓ {l.bank_name} {l.bank_account_masked}</span>
                                                 : <span className="text-warning font-semibold">No banking details — payouts held</span>}
                                         </p>
+                                        {l.portal === 'active' && (
+                                            <p className="text-[12px] text-ink-500 mt-0.5">
+                                                Approves quotes {l.approval_limit === null ? 'above R 0 (every non-emergency quote)' : `above ${fmtMoney(l.approval_limit)}`}
+                                            </p>
+                                        )}
                                     </div>
                                     <div className="flex items-center gap-2">
+                                        {l.portal !== 'active' && (
+                                            <button onClick={() => inviteOwner(l)} className="px-3.5 py-1.5 text-[12px] rounded-full bg-brand-700 text-white font-semibold hover:bg-brand-800 transition">
+                                                {l.portal === 'invited' ? 'Resend invite' : 'Invite to portal'}
+                                            </button>
+                                        )}
                                         <button onClick={() => setEditing(l)} className="mr-2 px-3.5 py-1.5 text-[12px] rounded-full border border-ink-300 font-semibold hover:bg-ink-50 transition">Edit</button>
                                         <span className="text-[12px] text-ink-500">Due this month</span>
                                         <span className="text-[15px] font-semibold tabular-nums text-brand-700">{fmtMoney(l.month_landlord_due)}</span>
@@ -177,6 +204,17 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                     </div>
                                 </div>
 
+                                {l.bank_awaiting_verification && (
+                                    <div className="mb-4 rounded-xl bg-danger/5 border border-danger/30 p-3 text-[12.5px] flex flex-wrap items-center gap-3">
+                                        <span className="flex-1 min-w-[220px]">
+                                            <b className="text-danger">Bank details changed by the owner</b> on {l.bank_changed_at}: {l.bank_name} {l.bank_account_masked}.
+                                            Payouts to them are held. Phone the owner on a number you already have to confirm, and check the letter.
+                                        </span>
+                                        {l.bank_letter_url && <a href={l.bank_letter_url} target="_blank" rel="noopener" className="font-semibold text-brand-700 hover:underline">View bank letter</a>}
+                                        <button onClick={() => { if (confirm(`Confirm you verified ${l.name}'s new bank details?`)) router.post(`/agency/landlords/${l.id}/verify-bank`, {}, { preserveScroll: true }); }}
+                                            className="px-3 py-1.5 rounded-full bg-success text-white text-[12px] font-semibold">Mark verified</button>
+                                    </div>
+                                )}
                                 <div className="mb-4">
                                     <p className="text-[11px] uppercase tracking-wider text-ink-400 mb-2">Mandates</p>
                                     <MandateList mandates={l.mandates} types={mandate_types} kinds={mandate_kinds} />

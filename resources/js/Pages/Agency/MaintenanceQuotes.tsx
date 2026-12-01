@@ -18,6 +18,11 @@ type Quote = {
     sent_at: string | null;
     expires_at: string | null;
     line_count: number;
+    owner_rule: 'none' | 'emergency' | 'within_limit' | 'required' | null;
+    owner_name: string | null;
+    owner_status: 'pending' | 'approved' | 'declined' | null;
+    owner_comment: string | null;
+    can_accept: boolean;
 };
 
 type Props = {
@@ -49,6 +54,11 @@ export default function AgencyMaintenanceQuotes({ agency, quotes }: Props) {
         setBusy(q.id);
         router.post(`/agency/maintenance/quotes/${q.id}/accept`, {}, { preserveScroll: true, onFinish: () => setBusy(null) });
     }
+    function sendToOwner(q: Quote) {
+        if (! confirm(`Send ${q.reference} (${fmtMoney(q.total)}) to ${q.owner_name ?? 'the owner'} for approval?`)) return;
+        setBusy(q.id);
+        router.post(`/agency/maintenance/quotes/${q.id}/send-to-owner`, {}, { preserveScroll: true, onFinish: () => setBusy(null) });
+    }
     function reject(q: Quote) {
         if (! confirm(`Reject ${q.reference} from ${q.contractor}?`)) return;
         setBusy(q.id);
@@ -72,6 +82,11 @@ export default function AgencyMaintenanceQuotes({ agency, quotes }: Props) {
                         {flash.success}
                     </div>
                 )}
+                {flash?.error && (
+                    <div className="mb-4 rounded-lg bg-danger/10 border border-danger/30 text-danger px-4 py-3 text-[13px]">
+                        {flash.error}
+                    </div>
+                )}
 
                 <Section title="Awaiting approval" subtitle={`${pending.length} quote${pending.length === 1 ? '' : 's'} need a decision`}>
                     {pending.length === 0 ? (
@@ -89,6 +104,7 @@ export default function AgencyMaintenanceQuotes({ agency, quotes }: Props) {
                                         <p className="text-[12px] text-ink-700 mt-1">
                                             Contractor: <span className="font-semibold">{q.contractor}</span>
                                         </p>
+                                        <OwnerLine q={q} />
                                     </div>
                                     <div className="text-right">
                                         <p className="text-[10px] uppercase tracking-wider text-ink-400 font-semibold">Total</p>
@@ -103,12 +119,22 @@ export default function AgencyMaintenanceQuotes({ agency, quotes }: Props) {
                                         >
                                             Reject
                                         </button>
+                                        {q.owner_rule === 'required' && q.owner_status !== 'approved' && q.owner_status !== 'pending' && (
+                                            <button
+                                                onClick={() => sendToOwner(q)}
+                                                disabled={busy === q.id}
+                                                className="px-3 py-1.5 text-[12px] bg-brand-700 text-white rounded-lg hover:bg-brand-800 disabled:opacity-50 font-semibold"
+                                            >
+                                                {q.owner_status === 'declined' ? 'Send to owner again' : 'Send to owner'}
+                                            </button>
+                                        )}
                                         <button
                                             onClick={() => accept(q)}
-                                            disabled={busy === q.id}
-                                            className="px-3 py-1.5 text-[12px] bg-success text-white rounded-lg hover:bg-success/90 disabled:opacity-50 font-semibold"
+                                            disabled={busy === q.id || ! q.can_accept}
+                                            title={q.can_accept ? undefined : 'The property owner must approve this quote first'}
+                                            className="px-3 py-1.5 text-[12px] bg-success text-white rounded-lg hover:bg-success/90 disabled:opacity-40 disabled:cursor-not-allowed font-semibold"
                                         >
-                                            {busy === q.id ? 'Working…' : 'Accept'}
+                                            {busy === q.id ? 'Working…' : 'Accept & appoint'}
                                         </button>
                                     </div>
                                 </div>
@@ -150,4 +176,18 @@ function Section({ title, subtitle, children }: { title: string; subtitle?: stri
             {children}
         </section>
     );
+}
+
+/** Where the property owner stands on this quote. */
+function OwnerLine({ q }: { q: Quote }) {
+    if (! q.owner_rule || q.owner_rule === 'none') return null;
+    const who = q.owner_name ?? 'The owner';
+    const [tone, text] =
+        q.owner_rule === 'emergency' ? ['text-ink-600', `Emergency: you can appoint now. ${who} is told automatically.`]
+        : q.owner_rule === 'within_limit' ? ['text-ink-600', `Within ${who}'s approval limit: you can appoint now. They are told automatically.`]
+        : q.owner_status === 'approved' ? ['text-success', `${who} approved this quote.`]
+        : q.owner_status === 'pending' ? ['text-amber-700', `Waiting for ${who} to approve.`]
+        : q.owner_status === 'declined' ? ['text-danger', `${who} declined${q.owner_comment ? `: "${q.owner_comment}"` : '.'}`]
+        : ['text-amber-700', `${who} must approve this quote before you appoint the contractor.`];
+    return <p className={`text-[12px] font-semibold mt-1 ${tone}`}>Owner: {text}</p>;
 }

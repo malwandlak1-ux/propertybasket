@@ -14,6 +14,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -114,6 +115,14 @@ class LandlordsController extends Controller
                 'phone' => $l->phone,
                 'mandates' => ($mandatesByOwner[$l->id] ?? collect())->map(fn (ListingMandate $m) => $m->toRow())->values(),
                 'has_banking' => $l->hasBankingDetails(),
+                // Owner portal: none | invited | active
+                'portal' => $l->user_id ? 'active' : ($l->invited_at ? 'invited' : 'none'),
+                'invited_at' => $l->invited_at?->format('d M Y'),
+                'approval_limit' => $l->approval_limit !== null ? (float) $l->approval_limit : null,
+                // The owner changed their bank details in the portal: payouts are held until verified.
+                'bank_awaiting_verification' => $l->bankAwaitingVerification(),
+                'bank_changed_at' => $l->bank_changed_at?->format('d M Y H:i'),
+                'bank_letter_url' => $l->bank_confirmation_path ? "/agency/landlords/{$l->id}/bank-letter" : null,
                 'bank_name' => $l->bank_name,
                 'bank_account_holder' => $l->bank_account_holder,
                 'bank_account_masked' => $acct ? '•••• ' . substr($acct, -4) : null,
@@ -212,7 +221,11 @@ class LandlordsController extends Controller
         if (blank($data['bank_account_number'] ?? null)) {
             unset($data['bank_account_number']);
         }
-        $managedLandlord->update($data);
+        $managedLandlord->fill($data);
+        if ($managedLandlord->isDirty(['bank_name', 'bank_account_holder', 'bank_account_number', 'bank_branch_code'])) {
+            $managedLandlord->bank_verified_at = now(); // entered by the agency itself
+        }
+        $managedLandlord->save();
 
         return back()->with('success', 'Property owner updated.');
     }
@@ -299,8 +312,10 @@ class LandlordsController extends Controller
 
         $created = 0;
         $pending = 0;
+        $held = 0;
+        $paidOwners = [];
 
-        DB::transaction(function () use ($listings, $agency, $monthStart, &$created, &$pending) {
+        DB::transaction(function () use ($listings, $agency, $monthStart, &$created, &$pending, &$held, &$paidOwners) {
             foreach ($listings as $listing) {
                 $lease = $this->currentLease($listing);
                 if (! $lease) {
@@ -322,7 +337,11 @@ class LandlordsController extends Controller
                     $agentDue = 0.0;
                 }
 
-                $hasBank = $listing->managedLandlord?->hasBankingDetails() ?? false;
+                $owner = $listing->managedLandlord;
+                $hasBank = ($owner?->hasBankingDetails() ?? false) && ! $owner->bankAwaitingVerification();
+                if ($owner?->bankAwaitingVerification()) {
+                    $held++;
+                }
 
                 LandlordPayout::create([
                     'agency_id' => $agency->id,
@@ -341,8 +360,19 @@ class LandlordsController extends Controller
                 ]);
 
                 $hasBank ? $created++ : $pending++;
+                if ($hasBank && $owner?->user_id) {
+                    $paidOwners[$owner->id] = ($paidOwners[$owner->id] ?? 0) + $landlordDue;
+                }
             }
         });
+
+        foreach ($paidOwners as $ownerId => $amount) {
+            ManagedLandlord::find($ownerId)?->user?->notify(new \App\Notifications\OwnerPortalNotice(
+                'Your rental payout for ' . $monthStart->format('F Y'),
+                'The agency paid you R ' . number_format($amount, 2, '.', ' ') . ' for ' . $monthStart->format('F Y') . '. Your statement is in the portal.',
+                '/owner/finance', 'success', 'View your statement',
+            ));
+        }
 
         if ($created === 0 && $pending === 0) {
             return back()->with('error', 'Nothing to pay — no linked properties with a current lease this month (or all already paid).');
@@ -350,10 +380,29 @@ class LandlordsController extends Controller
 
         $msg = "Owner payment batch run: {$created} paid";
         if ($pending > 0) {
-            $msg .= ", {$pending} held (owner has no banking details captured)";
+            $msg .= ", {$pending} held (" . ($held ? "{$held} waiting for you to verify a bank change; " : '') . 'others have no banking details)';
         }
 
         return back()->with('success', $msg . '.');
+    }
+
+    /** POST /agency/landlords/{owner}/verify-bank — the agency checked the owner's new bank details. */
+    public function verifyBank(Request $request, ManagedLandlord $managedLandlord): RedirectResponse
+    {
+        $agency = $this->resolveAgency($request);
+        abort_unless($managedLandlord->agency_id === $agency->id, 403);
+        $managedLandlord->forceFill(['bank_verified_at' => now()])->save();
+
+        return back()->with('success', "{$managedLandlord->name}'s bank details are verified. Payouts to them are released.");
+    }
+
+    /** GET /agency/landlords/{owner}/bank-letter — the bank confirmation letter the owner uploaded. */
+    public function bankLetter(Request $request, ManagedLandlord $managedLandlord)
+    {
+        $agency = $this->resolveAgency($request);
+        abort_unless($managedLandlord->agency_id === $agency->id && $managedLandlord->bank_confirmation_path, 404);
+
+        return Storage::disk('local')->response($managedLandlord->bank_confirmation_path, $managedLandlord->bank_confirmation_name ?? 'bank-letter');
     }
 
     /** The current lease for a listing: the latest one still in effect. */

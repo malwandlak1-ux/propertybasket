@@ -19,7 +19,7 @@ class MandatesController extends Controller
     /** GET /mandates/{mandate}/document — view or download the signed mandate. */
     public function document(Request $request, ListingMandate $mandate): StreamedResponse
     {
-        abort_unless($mandate->visibleTo($request->user()), 404);
+        abort_unless($mandate->viewableBy($request->user()), 404);
         $disk = Storage::disk(OwnerMandateCapture::DISK);
         abort_unless($mandate->document_path && $disk->exists($mandate->document_path), 404);
 

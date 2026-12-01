@@ -35,6 +35,7 @@ class OwnersController extends Controller
                 'name'     => $o->name,
                 'email'    => $o->email,
                 'phone'    => $o->phone,
+                'portal'   => $o->user_id ? 'active' : ($o->invited_at ? 'invited' : 'none'),
                 'mandates' => $mandates->where('managed_landlord_id', $o->id)->map(fn (ListingMandate $m) => $m->toRow())->values(),
             ])->values();
 

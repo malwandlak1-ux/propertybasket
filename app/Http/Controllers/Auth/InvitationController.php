@@ -59,10 +59,14 @@ class InvitationController extends Controller
                     $existing->restore();
                 }
 
+                // An existing account (e.g. an agent who also owns a property) keeps its main role;
+                // the owner role is added alongside it.
+                $keepRole = $invitation->role === 'owner' && $existing->role && $existing->role !== Role::Owner
+                    && $existing->status === UserStatus::Active;
                 $existing->update([
                     'name'               => $data['name'],
                     'password'           => Hash::make($data['password']),
-                    'role'               => Role::from($invitation->role),
+                    'role'               => $keepRole ? $existing->role : Role::from($invitation->role),
                     'status'             => UserStatus::Active,
                     'invited_by'         => $invitation->invited_by,
                     'invite_token'       => $invitation->token,
@@ -100,6 +104,11 @@ class InvitationController extends Controller
                     ['agency_id' => $invitation->invitable_id, 'user_id' => $user->id],
                     ['status' => 'active', 'commission_split_percent' => 50.00],
                 );
+            }
+
+            // Owner invites carry invitable_type=ManagedLandlord — link the login to the owner record.
+            if ($invitation->role === 'owner' && $invitation->invitable_type === \App\Models\ManagedLandlord::class) {
+                \App\Models\ManagedLandlord::whereKey($invitation->invitable_id)->whereNull('user_id')->update(['user_id' => $user->id]);
             }
 
             $invitation->update(['accepted_at' => now()]);

@@ -12,6 +12,7 @@ class MaintenanceQuote extends Model
         'line_items', 'subtotal', 'vat_amount', 'total',
         'vat_registered', 'notes', 'valid_until', 'status',
         'sent_at', 'expires_at',
+        'owner_status', 'owner_sent_at', 'owner_decided_at', 'owner_comment',
     ];
 
     protected function casts(): array
@@ -25,6 +26,8 @@ class MaintenanceQuote extends Model
             'valid_until' => 'date',
             'sent_at' => 'datetime',
             'expires_at' => 'datetime',
+            'owner_sent_at' => 'datetime',
+            'owner_decided_at' => 'datetime',
         ];
     }
 

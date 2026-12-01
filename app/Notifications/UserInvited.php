@@ -33,6 +33,7 @@ class UserInvited extends Notification
             'tenant'     => 'tenant',
             'landlord'   => 'landlord',
             'contractor' => 'contractor',
+            'owner'      => 'property owner (to see your property, statements and approve repairs)',
             default      => 'team member',
         };
 

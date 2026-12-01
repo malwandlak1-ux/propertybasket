@@ -1,9 +1,9 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import AgentLayout from '@/Layouts/AgentLayout';
 import { FlashBanners, PageHeader, SummaryStrip } from '@/Components/Dashboard/Charts';
 import { MandateList, MandateRow } from '@/Components/OwnerMandates';
 
-type Owner = { id: number; name: string; email: string | null; phone: string | null; mandates: MandateRow[] };
+type Owner = { id: number; name: string; email: string | null; phone: string | null; portal: 'none' | 'invited' | 'active'; mandates: MandateRow[] };
 
 type Props = {
     agency: { id: number; name: string };
@@ -15,6 +15,13 @@ type Props = {
 
 export default function AgentOwners({ agency, owners, mandate_types, mandate_kinds, counts }: Props) {
     const { flash } = usePage<{ flash?: { success?: string | null; error?: string | null } }>().props;
+
+    function invite(o: Owner) {
+        const email = o.email || prompt(`Email address for ${o.name}:`) || '';
+        if (!email) return;
+        if (!confirm(`Invite ${o.name} (${email}) to the Property Owner portal? They'll see their property, statements and signed mandate, and approve repair quotes.`)) return;
+        router.post(`/owners/${o.id}/invite`, { email }, { preserveScroll: true });
+    }
 
     return (
         <AgentLayout crumb="Property Owners" agencyName={agency.name}>
@@ -45,7 +52,19 @@ export default function AgentOwners({ agency, owners, mandate_types, mandate_kin
                     <div className="space-y-4">
                         {owners.map((o) => (
                             <div key={o.id} className="bg-white rounded-2xl border border-ink-200/60 shadow-soft p-5 pb-rise">
-                                <h3 className="text-[15px] font-semibold tracking-tight">{o.name}</h3>
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <h3 className="text-[15px] font-semibold tracking-tight flex items-center gap-2">
+                                        {o.name}
+                                        {o.portal === 'active' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success">PORTAL ACTIVE</span>}
+                                        {o.portal === 'invited' && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700">INVITED</span>}
+                                    </h3>
+                                    {o.portal !== 'active' && (
+                                        <button type="button" onClick={() => invite(o)}
+                                            className="px-3.5 py-1.5 text-[12px] rounded-full bg-brand-700 text-white font-semibold hover:bg-brand-800">
+                                            {o.portal === 'invited' ? 'Resend invite' : 'Invite to owner portal'}
+                                        </button>
+                                    )}
+                                </div>
                                 <p className="text-[12.5px] text-ink-500 mt-0.5 mb-3">
                                     {o.phone ? <a href={`tel:${o.phone}`} className="hover:underline">{o.phone}</a> : 'no phone'}
                                     {' · '}

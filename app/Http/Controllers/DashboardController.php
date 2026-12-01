@@ -33,6 +33,7 @@ class DashboardController extends Controller
             Role::Landlord    => redirect()->route('landlord.overview'),
             Role::Tenant      => redirect()->route('tenant.overview'),
             Role::Contractor  => redirect()->route('contractor.overview'),
+            Role::Owner       => redirect()->route('owner.overview'),
             default => Inertia::render('Dashboard/Placeholder', [
                 'role' => $user->role?->value,
                 'role_label' => $user->role?->label(),

@@ -310,6 +310,12 @@ class HandleInertiaRequests extends Middleware
                 'href'  => '/agent/commission',
                 'tone'  => 'success',
             ],
+            \App\Notifications\OwnerPortalNotice::class => [
+                'title' => $data['title'] ?? 'Property owner',
+                'body'  => $data['body'] ?? '',
+                'href'  => $data['href'] ?? null,
+                'tone'  => $data['tone'] ?? 'brand',
+            ],
             \App\Notifications\QuoteAccepted::class => [
                 'title' => 'Quote accepted',
                 'body'  => 'The agency accepted ' . ($data['reference'] ?? 'your quote')

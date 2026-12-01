@@ -51,11 +51,12 @@ class LandlordStatementTest extends TestCase
         ]);
         app(LeaseBillingService::class)->ensureCharges($lease);
         RentPayment::where('lease_id', $lease->id)->get()->each(fn ($p) => $p->update([
-            'status' => 'paid', 'paid_at' => CarbonImmutable::parse($p->due_date)->setTime(10, 0), 'payment_method' => 'manual',
+            'status' => 'paid', 'paid_at' => CarbonImmutable::parse($p->due_date)->setTime(10, 0)->min(CarbonImmutable::now()), 'payment_method' => 'manual',
         ]));
 
-        // R800 maintenance paid this month on this property.
-        $this->paidInvoice($this->listing, 800, now()->startOfMonth()->addDay());
+        // R800 maintenance paid this month on this property. Never dated after "now": on the
+        // 1st of a month "start of month + 1 day" is tomorrow, which statements rightly exclude.
+        $this->paidInvoice($this->listing, 800, now()->startOfMonth());
     }
 
     private function landlordWithProperty(string $address): array

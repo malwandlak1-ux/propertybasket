@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import AgentLayout from '@/Layouts/AgentLayout';
-import ListingForm from '@/Components/ListingForm';
+import ListingForm, { OwnerOption } from '@/Components/ListingForm';
 
 type Option = { value: string; label: string };
 
@@ -10,9 +10,10 @@ type Props = {
     amenities: Record<string, string[]>;
     property_types: Option[];
     provinces: string[];
+    owners: OwnerOption[];
 };
 
-export default function AgentCreateListing({ agency, amenities, property_types, provinces }: Props) {
+export default function AgentCreateListing({ agency, amenities, property_types, provinces, owners }: Props) {
     return (
         <AgentLayout crumb="Create" agencyName={agency.name}>
             <Head title="Create New Listing" />
@@ -25,6 +26,7 @@ export default function AgentCreateListing({ agency, amenities, property_types, 
                 property_types={property_types}
                 provinces={provinces}
                 showAgentSelect={false}
+                owners={owners}
             />
         </AgentLayout>
     );

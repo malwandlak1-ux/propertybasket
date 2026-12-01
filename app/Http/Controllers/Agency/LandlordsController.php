@@ -8,6 +8,7 @@ use App\Models\Agency;
 use App\Models\LandlordPayout;
 use App\Models\Lease;
 use App\Models\Listing;
+use App\Models\ListingMandate;
 use App\Models\ManagedLandlord;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
@@ -56,6 +57,8 @@ class LandlordsController extends Controller
         foreach ($listings as $listing) {
             $lease = $this->currentLease($listing);
             $rent = (float) ($lease?->monthly_rent ?? 0);
+            // Captured by an agent but the agency hasn't set the split yet: no payout until it does.
+            $needsSplit = $listing->landlord_split_percent === null;
             $lp = (float) ($listing->landlord_split_percent ?? 0);
             $ap = (float) ($listing->agency_split_percent ?? 0);
             $gp = (float) ($listing->agent_split_percent ?? 0);
@@ -83,11 +86,12 @@ class LandlordsController extends Controller
                 'agency_due' => $agencyDue,
                 'agent_due' => $agentDue,
                 'paid_this_month' => $paid,
+                'needs_split' => $needsSplit,
             ];
 
             $byLandlord[$listing->managed_landlord_id][] = $prop;
 
-            if ($lease && ! $paid) {
+            if ($lease && ! $paid && ! $needsSplit) {
                 $totals['landlord_due'] += $landlordDue;
                 $totals['agency_due'] += $agencyDue;
                 $totals['agent_due'] += $agentDue;
@@ -96,7 +100,11 @@ class LandlordsController extends Controller
             }
         }
 
-        $landlordPayload = $landlords->map(function (ManagedLandlord $l) use ($byLandlord) {
+        $mandatesByOwner = ListingMandate::where('agency_id', $agency->id)->with(['listing:id,title,listing_type,agent_id', 'capturedBy:id,name'])
+            ->orderByRaw('CASE WHEN expires_on IS NULL THEN 1 ELSE 0 END')->orderBy('expires_on')->get()
+            ->groupBy('managed_landlord_id');
+
+        $landlordPayload = $landlords->map(function (ManagedLandlord $l) use ($byLandlord, $mandatesByOwner) {
             $props = $byLandlord[$l->id] ?? [];
             $acct = $l->bank_account_number;
             return [
@@ -104,15 +112,7 @@ class LandlordsController extends Controller
                 'name' => $l->name,
                 'email' => $l->email,
                 'phone' => $l->phone,
-                'mandate' => [
-                    'type' => $l->mandate_type,
-                    'type_label' => ManagedLandlord::MANDATE_TYPES[$l->mandate_type] ?? null,
-                    'kind' => $l->mandate_kind,
-                    'start' => $l->mandate_start?->toDateString(),
-                    'end' => $l->mandate_end?->toDateString(),
-                    'end_label' => $l->mandate_end?->format('d M Y'),
-                    ...$l->mandateStatus(),
-                ],
+                'mandates' => ($mandatesByOwner[$l->id] ?? collect())->map(fn (ListingMandate $m) => $m->toRow())->values(),
                 'has_banking' => $l->hasBankingDetails(),
                 'bank_name' => $l->bank_name,
                 'bank_account_holder' => $l->bank_account_holder,
@@ -120,7 +120,7 @@ class LandlordsController extends Controller
                 'bank_branch_code' => $l->bank_branch_code,
                 'bank_account_type' => $l->bank_account_type,
                 'properties' => $props,
-                'month_landlord_due' => collect($props)->where('paid_this_month', false)->where('has_current_lease', true)->sum('landlord_due'),
+                'month_landlord_due' => collect($props)->where('paid_this_month', false)->where('has_current_lease', true)->where('needs_split', false)->sum('landlord_due'),
             ];
         })->values();
 
@@ -183,11 +183,13 @@ class LandlordsController extends Controller
             'history' => $history,
             'recent_payouts' => $recent,
             'current_month' => $monthStart->format('F Y'),
-            'mandate_types' => ManagedLandlord::MANDATE_TYPES,
-            'mandates' => [
-                'expiring' => $landlordPayload->where('mandate.status', 'expiring')->count(),
-                'expired' => $landlordPayload->where('mandate.status', 'expired')->count(),
-            ],
+            'mandate_types' => ListingMandate::TYPES,
+            'mandate_kinds' => ListingMandate::KINDS,
+            'mandates' => (function () use ($landlordPayload) {
+                $all = $landlordPayload->flatMap(fn ($o) => $o['mandates']);
+
+                return ['expiring' => $all->where('status', 'expiring')->count(), 'expired' => $all->where('status', 'expired')->count()];
+            })(),
         ]);
     }
 
@@ -291,6 +293,7 @@ class LandlordsController extends Controller
             ->where('owner_id', $agency->id)
             ->where('listing_type', 'long_term_rent')
             ->whereNotNull('managed_landlord_id')
+            ->whereNotNull('landlord_split_percent') // the agency hasn't set the split yet
             ->with(['leases' => fn ($q) => $q->orderByDesc('start_date'), 'managedLandlord'])
             ->get();
 
@@ -374,10 +377,6 @@ class LandlordsController extends Controller
             'name' => ['required', 'string', 'max:160'],
             'email' => ['nullable', 'email', 'max:180'],
             'phone' => ['nullable', 'string', 'max:40'],
-            'mandate_type' => ['nullable', Rule::in(array_keys(ManagedLandlord::MANDATE_TYPES))],
-            'mandate_kind' => ['nullable', Rule::in(array_keys(ManagedLandlord::MANDATE_KINDS))],
-            'mandate_start' => ['nullable', 'date'],
-            'mandate_end' => ['nullable', 'date', 'after_or_equal:mandate_start'],
             'bank_name' => ['nullable', 'string', 'max:120'],
             'bank_account_holder' => ['nullable', 'string', 'max:160'],
             'bank_account_number' => ['nullable', 'string', 'max:40'],

@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import AgentLayout from '@/Layouts/AgentLayout';
-import ListingForm, { ListingFormInitial } from '@/Components/ListingForm';
+import ListingForm, { ListingFormInitial, OwnerOption } from '@/Components/ListingForm';
 
 type Option = { value: string; label: string };
 
@@ -10,9 +10,10 @@ type Props = {
     property_types: Option[];
     provinces: string[];
     listing: ListingFormInitial & { id: number };
+    owners: OwnerOption[];
 };
 
-export default function AgentEditListing({ agency, amenities, property_types, provinces, listing }: Props) {
+export default function AgentEditListing({ agency, amenities, property_types, provinces, listing, owners }: Props) {
     return (
         <AgentLayout crumb="Edit Listing" agencyName={agency.name}>
             <Head title={`Edit · ${listing.title}`} />
@@ -27,6 +28,7 @@ export default function AgentEditListing({ agency, amenities, property_types, pr
                 showAgentSelect={false}
                 mode="edit"
                 initial={listing}
+                owners={owners}
             />
         </AgentLayout>
     );

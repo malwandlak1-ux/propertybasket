@@ -89,7 +89,7 @@ export default function AgentLayout({ children, crumb = 'Dashboard', agencyName 
         { label: 'Analytics',  href: '/agent/analytics',   icon: I.analytics },
     ];
     const clients: NavItem[] = [
-        { label: 'Leads',   icon: I.leads },
+        { label: 'Property Owners', href: '/agent/owners', icon: I.leads },
         { label: 'Tenants', href: '/agent/tenants', icon: I.tenants },
     ];
     const ffcBadge: NavItem['badge'] = ffc?.state === 'valid'

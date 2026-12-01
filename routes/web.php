@@ -119,6 +119,10 @@ Route::middleware('auth')->group(function () {
     Route::post('push/test', [\App\Http\Controllers\PushController::class, 'test'])->middleware('throttle:6,1')->name('push.test');
     Route::post('notifications/read-all',  [\App\Http\Controllers\NotificationsController::class, 'markAllRead'])->name('notifications.read-all');
 
+    // Property owners' signed mandates: shared by the agency and the listing's agent (checked per mandate).
+    Route::get('mandates/{mandate}/document', [\App\Http\Controllers\MandatesController::class, 'document'])->name('mandates.document');
+    Route::post('mandates/{mandate}', [\App\Http\Controllers\MandatesController::class, 'update'])->name('mandates.update');
+
     // Settings → Appearance (every dashboard role): accent colour + custom logo.
     Route::post('settings/appearance', [\App\Http\Controllers\AppearanceController::class, 'updateAccent'])->name('appearance.accent');
     Route::post('settings/logo',       [\App\Http\Controllers\AppearanceController::class, 'uploadLogo'])->name('appearance.logo');
@@ -131,7 +135,7 @@ Route::middleware('auth')->group(function () {
     Route::post('billing/promo',   [\App\Http\Controllers\Billing\SubscriptionController::class, 'applyPromo'])->name('billing.promo');
     Route::get('billing/callback', [\App\Http\Controllers\Billing\SubscriptionController::class, 'callback'])->name('billing.callback');
 
-    Route::prefix('agency')->name('agency.')->middleware([EnsureRoleEnabled::class . ':agency_admin', 'subscribed'])->group(function () {
+    Route::prefix('agency')->name('agency.')->middleware([EnsureRoleEnabled::class . ':agency_admin', 'agency_admin', 'subscribed'])->group(function () {
         Route::get('/', [AgencyDashboardController::class, 'overview'])->name('overview');
         Route::get('help', [\App\Http\Controllers\HelpController::class, 'agency'])->name('help');
 
@@ -338,6 +342,7 @@ Route::middleware('auth')->group(function () {
         Route::get('commission',  [Agent\CommissionController::class, 'index'])->name('commission.index');
         Route::get('analytics',   [Agent\AnalyticsController::class, 'index'])->name('analytics.index');
         Route::get('tenants',     [Agent\TenantsController::class,   'index'])->name('tenants.index');
+        Route::get('owners',      [Agent\OwnersController::class,    'index'])->name('owners.index');
         // Tenants → Applications: self-service rental application links.
         Route::post('tenants/applications', [\App\Http\Controllers\RentalApplicationsController::class, 'store'])->name('applications.store');
         Route::post('tenants/applications/{application}/send', [\App\Http\Controllers\RentalApplicationsController::class, 'send'])->name('applications.send');

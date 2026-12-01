@@ -26,6 +26,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'agency_ffc' => EnsureValidAgencyFfc::class,
             'subscribed' => EnsureSubscribed::class,
             'active.api' => \App\Http\Middleware\EnsureApiUserActive::class,
+            'agency_admin' => \App\Http\Middleware\EnsureAgencyAdmin::class,
         ]);
         // Paystack signs its webhooks via HMAC — CSRF cookie isn't applicable.
         $middleware->validateCsrfTokens(except: [

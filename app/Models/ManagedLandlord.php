@@ -17,42 +17,16 @@ class ManagedLandlord extends Model
 {
     use SoftDeletes;
 
-    public const MANDATE_TYPES = [
-        'rental_management' => 'Rental management',
-        'letting_only'      => 'Letting only',
-        'sale'              => 'Sale',
-        'sale_and_rental'   => 'Sale and rental',
-    ];
-
-    public const MANDATE_KINDS = ['sole' => 'Sole', 'open' => 'Open'];
-
-    /** Days before expiry when the mandate is flagged as expiring. */
-    public const EXPIRING_DAYS = 30;
-
     protected $fillable = [
         'agency_id', 'name', 'email', 'phone',
-        'mandate_type', 'mandate_kind', 'mandate_start', 'mandate_end',
         'bank_name', 'bank_account_holder', 'bank_account_number',
         'bank_branch_code', 'bank_account_type', 'paystack_recipient_code',
     ];
 
-    protected function casts(): array
+    /** Mandates per listing (see {@see ListingMandate}). */
+    public function mandates(): HasMany
     {
-        return ['mandate_start' => 'date', 'mandate_end' => 'date'];
-    }
-
-    /** none | active | expiring | expired, plus days left (negative once expired). */
-    public function mandateStatus(): array
-    {
-        if (! $this->mandate_type && ! $this->mandate_end) {
-            return ['status' => 'none', 'days_left' => null];
-        }
-        if (! $this->mandate_end) {
-            return ['status' => 'active', 'days_left' => null];
-        }
-        $days = (int) now()->startOfDay()->diffInDays($this->mandate_end->copy()->startOfDay(), false);
-
-        return ['status' => $days < 0 ? 'expired' : ($days <= self::EXPIRING_DAYS ? 'expiring' : 'active'), 'days_left' => $days];
+        return $this->hasMany(ListingMandate::class);
     }
 
     public function hasBankingDetails(): bool

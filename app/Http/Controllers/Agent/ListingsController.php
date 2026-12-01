@@ -13,6 +13,7 @@ use App\Models\Lease;
 use App\Models\Listing;
 use App\Models\ListingUnit;
 use App\Models\User;
+use App\Services\Agency\OwnerMandateCapture;
 use App\Notifications\UserInvited;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -136,6 +137,7 @@ class ListingsController extends Controller
         return Inertia::render('Agent/CreateListing', [
             'agency'    => ['id' => $agency->id, 'name' => $agency->name],
             'agents'    => [],
+            'owners'    => OwnerMandateCapture::ownerOptions($agency),
             'amenities' => self::AMENITY_GROUPS,
             'property_types' => [
                 ['value' => 'apartment',  'label' => 'Apartment'],
@@ -158,7 +160,8 @@ class ListingsController extends Controller
         $agency = $pivot->agency;
         $user   = $request->user();
 
-        $data = $this->validateListing($request);
+        // Step 7 (property owner & mandate) is required on the website; the mobile app predates it.
+        $data = $this->validateListing($request, OwnerMandateCapture::rules($agency, ! $request->is('api/*')));
 
         $listing = DB::transaction(function () use ($data, $agency, $user, $request) {
             $listing = Listing::create([
@@ -220,6 +223,8 @@ class ListingsController extends Controller
             }
 
             $listing->save();
+            app(OwnerMandateCapture::class)->capture($agency, $listing, $request, $user);
+
             return $listing;
         });
 
@@ -236,6 +241,7 @@ class ListingsController extends Controller
 
         return Inertia::render('Agent/EditListing', [
             'agency'         => ['id' => $pivot->agency->id, 'name' => $pivot->agency->name],
+            'owners'         => OwnerMandateCapture::ownerOptions($pivot->agency),
             'amenities'      => self::AMENITY_GROUPS,
             'property_types' => [
                 ['value' => 'apartment',  'label' => 'Apartment'],
@@ -273,6 +279,7 @@ class ListingsController extends Controller
                 'negotiator_protocol' => (bool) $listing->negotiator_protocol,
                 'primary_image'       => $listing->primary_image,
                 'gallery_images'      => $listing->gallery_images ?? [],
+                ...OwnerMandateCapture::formInitial($listing),
                 'units'               => $listing->units->map(fn ($u) => [
                     'unit_number'  => $u->unit_number,
                     'monthly_rent' => (string) (float) $u->monthly_rent,
@@ -288,10 +295,11 @@ class ListingsController extends Controller
     {
         $user = $request->user();
         $this->authorizeAgentOwnsListing($listing, $user);
+        $agency = $this->resolveAgentRecord($request)->agency;
 
-        $data = $this->validateListing($request);
+        $data = $this->validateListing($request, OwnerMandateCapture::rules($agency, false));
 
-        DB::transaction(function () use ($data, $listing, $request) {
+        DB::transaction(function () use ($data, $listing, $request, $agency, $user) {
             $listing->fill([
                 'title'               => $data['title'],
                 'description'         => $data['description'] ?? null,
@@ -350,6 +358,7 @@ class ListingsController extends Controller
             }
 
             $listing->save();
+            app(OwnerMandateCapture::class)->capture($agency, $listing, $request, $user);
         });
 
         return redirect()
@@ -528,9 +537,9 @@ class ListingsController extends Controller
         );
     }
 
-    private function validateListing(Request $request): array
+    private function validateListing(Request $request, array $ownerRules = []): array
     {
-        return $request->validate([
+        return $request->validate($ownerRules + [
             'listing_type'        => ['required', 'in:for_sale,long_term_rent'],
             'title'               => ['required', 'string', 'max:200'],
             'property_type'       => ['required', 'in:apartment,house,townhouse,commercial,land,other'],
@@ -562,7 +571,7 @@ class ListingsController extends Controller
             'gallery_images'      => ['nullable', 'array', 'max:50'],
             'gallery_images.*'    => ['image', 'max:5120'],
             'negotiator_protocol' => ['nullable', 'boolean'],
-        ]);
+        ], OwnerMandateCapture::messages());
     }
 
     private function uniqueSlug(string $title): string

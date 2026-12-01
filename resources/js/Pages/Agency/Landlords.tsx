@@ -2,6 +2,7 @@ import { FormEvent, useState } from 'react';
 import { Head, router, usePage } from '@inertiajs/react';
 import AgencyLayout from '@/Layouts/AgencyLayout';
 import { FlashBanners, PageHeader, SectionCard, SummaryStrip, btnOutline, btnPrimary, thRowCls } from '@/Components/Dashboard/Charts';
+import { MandateList, MandateRow } from '@/Components/OwnerMandates';
 
 type Property = {
     listing_id: number;
@@ -17,18 +18,14 @@ type Property = {
     agency_due: number;
     agent_due: number;
     paid_this_month: boolean;
-};
-type Mandate = {
-    type: string | null; type_label: string | null; kind: 'sole' | 'open' | null;
-    start: string | null; end: string | null; end_label: string | null;
-    status: 'none' | 'active' | 'expiring' | 'expired'; days_left: number | null;
+    needs_split: boolean;
 };
 type Landlord = {
     id: number;
     name: string;
     email: string | null;
     phone: string | null;
-    mandate: Mandate;
+    mandates: MandateRow[];
     has_banking: boolean;
     bank_name: string | null;
     bank_account_holder: string | null;
@@ -54,6 +51,7 @@ type Props = {
     recent_payouts: Payout[];
     current_month: string;
     mandate_types: Record<string, string>;
+    mandate_kinds: Record<string, string>;
     mandates: { expiring: number; expired: number };
 };
 type Shared = { flash?: { success?: string | null; error?: string | null } };
@@ -62,11 +60,12 @@ function fmtMoney(n: number): string {
     return 'R ' + Math.round(n || 0).toLocaleString('en-ZA');
 }
 
-export default function Landlords({ agency, landlords, totals, available_listings, history, recent_payouts, current_month, mandate_types, mandates }: Props) {
+export default function Landlords({ agency, landlords, totals, available_listings, history, recent_payouts, current_month, mandate_types, mandate_kinds, mandates }: Props) {
     const { flash } = usePage<Shared>().props;
     const [addOpen, setAddOpen] = useState(false);
     const [editing, setEditing] = useState<Landlord | null>(null);
     const [linkFor, setLinkFor] = useState<Landlord | null>(null);
+    const [splitFor, setSplitFor] = useState<{ owner: Landlord; prop: Property } | null>(null);
     const [running, setRunning] = useState(false);
 
     function runBatch() {
@@ -98,7 +97,7 @@ export default function Landlords({ agency, landlords, totals, available_listing
                     <div className="mb-4 rounded-2xl bg-warning/10 border border-warning/30 px-5 py-3 text-[13px] text-ink-800">
                         <b>Mandates need attention:</b>{' '}
                         {[mandates.expired > 0 && `${mandates.expired} expired`, mandates.expiring > 0 && `${mandates.expiring} expiring in the next 30 days`].filter(Boolean).join(' · ')}.
-                        Renew them with the owner, then update the dates with Edit.
+                        Renew them with the owner, then update the mandate under the owner below.
                     </div>
                 )}
 
@@ -162,7 +161,6 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                         <p className="text-[12.5px] text-ink-500 mt-0.5">
                                             {l.email || 'no email'} · {l.phone || 'no tel'}
                                         </p>
-                                        <MandateLine m={l.mandate} />
                                         <p className="text-[12px] mt-1">
                                             {l.has_banking
                                                 ? <span className="text-success font-semibold">Banking ✓ {l.bank_name} {l.bank_account_masked}</span>
@@ -179,8 +177,13 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                     </div>
                                 </div>
 
+                                <div className="mb-4">
+                                    <p className="text-[11px] uppercase tracking-wider text-ink-400 mb-2">Mandates</p>
+                                    <MandateList mandates={l.mandates} types={mandate_types} kinds={mandate_kinds} />
+                                </div>
+
                                 {l.properties.length === 0 ? (
-                                    <p className="text-[12.5px] text-ink-400">No properties linked yet.</p>
+                                    <p className="text-[12.5px] text-ink-400">No rental properties linked for payouts.</p>
                                 ) : (
                                     <div className="overflow-x-auto">
                                         <table className="w-full min-w-[640px] text-[13px]">
@@ -203,12 +206,15 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                                             <div className="text-[11px] text-ink-400">{p.suburb} · {p.agent_name ?? 'no agent'}</div>
                                                         </td>
                                                         <td className="py-2.5 px-3 tabular-nums">{p.has_current_lease ? fmtMoney(p.rent) : '—'}</td>
-                                                        <td className="py-2.5 px-3 text-ink-500">{p.landlord_pct}% / {p.agency_pct}% / {p.agent_pct}%</td>
+                                                        <td className="py-2.5 px-3 text-ink-500">{p.needs_split ? 'Not set' : `${p.landlord_pct}% / ${p.agency_pct}% / ${p.agent_pct}%`}</td>
                                                         <td className="py-2.5 px-3 tabular-nums font-semibold text-brand-600">{fmtMoney(p.landlord_due)}</td>
                                                         <td className="py-2.5 px-3 tabular-nums">{fmtMoney(p.agency_due)}</td>
                                                         <td className="py-2.5 px-3 tabular-nums">{fmtMoney(p.agent_due)}</td>
                                                         <td className="py-2.5 pl-3 text-right">
-                                                            {! p.has_current_lease ? (
+                                                            {p.needs_split ? (
+                                                                <button onClick={() => setSplitFor({ owner: l, prop: p })}
+                                                                    className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning hover:bg-warning/25" title="Set the owner / agency / agent split">SET SPLIT</button>
+                                                            ) : ! p.has_current_lease ? (
                                                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-ink-100 text-ink-500">VACANT</span>
                                                             ) : p.paid_this_month ? (
                                                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success">PAID</span>
@@ -275,6 +281,11 @@ export default function Landlords({ agency, landlords, totals, available_listing
 
             {addOpen && <OwnerModal types={mandate_types} onClose={() => setAddOpen(false)} />}
             {editing && <OwnerModal types={mandate_types} owner={editing} onClose={() => setEditing(null)} />}
+            {splitFor && (
+                <LinkPropertyModal landlord={splitFor.owner} initialListingId={String(splitFor.prop.listing_id)}
+                    listings={[{ id: splitFor.prop.listing_id, title: splitFor.prop.title, suburb: splitFor.prop.suburb, rent: splitFor.prop.rent }]}
+                    onClose={() => setSplitFor(null)} />
+            )}
             {linkFor && <LinkPropertyModal landlord={linkFor} listings={available_listings} onClose={() => setLinkFor(null)} />}
         </AgencyLayout>
     );
@@ -290,30 +301,9 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 const inputCls = 'w-full text-[14px] px-3.5 py-2.5 border border-ink-200 rounded-xl bg-white focus:outline-none focus:border-brand-300 focus:ring-4 focus:ring-brand-100 transition';
 
-function MandateLine({ m }: { m: Mandate }) {
-    if (m.status === 'none') {
-        return <p className="text-[12px] mt-1 text-ink-400">No mandate captured. Click Edit to add it.</p>;
-    }
-    const badge = m.status === 'expired'
-        ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-danger/10 text-danger">EXPIRED</span>
-        : m.status === 'expiring'
-            ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning">EXPIRES IN {m.days_left}D</span>
-            : null;
-    return (
-        <p className="text-[12px] mt-1 text-ink-600 flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold">{m.kind ? (m.kind === 'sole' ? 'Sole' : 'Open') + ' mandate' : 'Mandate'}</span>
-            {m.type_label && <span>· {m.type_label}</span>}
-            {m.end_label ? <span>· until {m.end_label}</span> : <span>· no expiry date</span>}
-            {badge}
-        </p>
-    );
-}
-
 function OwnerModal({ owner, types, onClose }: { owner?: Landlord; types: Record<string, string>; onClose: () => void }) {
     const [form, setForm] = useState({
         name: owner?.name ?? '', email: owner?.email ?? '', phone: owner?.phone ?? '',
-        mandate_type: owner?.mandate.type ?? '', mandate_kind: owner?.mandate.kind ?? '',
-        mandate_start: owner?.mandate.start ?? '', mandate_end: owner?.mandate.end ?? '',
         bank_name: owner?.bank_name ?? '', bank_account_holder: owner?.bank_account_holder ?? '', bank_account_number: '',
         bank_branch_code: owner?.bank_branch_code ?? '', bank_account_type: owner?.bank_account_type ?? '',
     });
@@ -338,28 +328,6 @@ function OwnerModal({ owner, types, onClose }: { owner?: Landlord; types: Record
                 </div>
                 <Field label="Email"><input type="email" className={inputCls} value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="owner@email.co.za" /></Field>
 
-                <div className="pt-2 border-t border-ink-100">
-                    <p className="text-[11px] uppercase tracking-wider text-ink-400 mb-3 mt-3">Mandate</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                        <Field label="Mandate for">
-                            <select className={inputCls} value={form.mandate_type} onChange={(e) => set('mandate_type', e.target.value)}>
-                                <option value="">Select…</option>
-                                {Object.entries(types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                            </select>
-                        </Field>
-                        <Field label="Sole or open">
-                            <select className={inputCls} value={form.mandate_kind} onChange={(e) => set('mandate_kind', e.target.value)}>
-                                <option value="">Select…</option>
-                                <option value="sole">Sole mandate</option>
-                                <option value="open">Open mandate</option>
-                            </select>
-                        </Field>
-                        <Field label="Start date"><input type="date" className={inputCls} value={form.mandate_start} onChange={(e) => set('mandate_start', e.target.value)} /></Field>
-                        <Field label="Expiry date"><input type="date" className={inputCls} value={form.mandate_end} min={form.mandate_start || undefined} onChange={(e) => set('mandate_end', e.target.value)} /></Field>
-                    </div>
-                    {errors.mandate_end && <p className="text-[12px] text-danger mt-2">{errors.mandate_end}</p>}
-                    <p className="text-[11.5px] text-ink-500 mt-2">You’ll see a warning on this page 30 days before the mandate expires.</p>
-                </div>
 
                 <div className="pt-2 border-t border-ink-100">
                     <p className="text-[11px] uppercase tracking-wider text-ink-400 mb-3 mt-3">Banking details (used for payouts)</p>
@@ -391,8 +359,8 @@ function OwnerModal({ owner, types, onClose }: { owner?: Landlord; types: Record
     );
 }
 
-function LinkPropertyModal({ landlord, listings, onClose }: { landlord: Landlord; listings: AvailableListing[]; onClose: () => void }) {
-    const [listingId, setListingId] = useState('');
+function LinkPropertyModal({ landlord, listings, onClose, initialListingId = '' }: { landlord: Landlord; listings: AvailableListing[]; onClose: () => void; initialListingId?: string }) {
+    const [listingId, setListingId] = useState(initialListingId);
     const [landlordPct, setLandlordPct] = useState('90');
     const [agencyPct, setAgencyPct] = useState('7');
     const [agentPct, setAgentPct] = useState('3');
@@ -415,7 +383,7 @@ function LinkPropertyModal({ landlord, listings, onClose }: { landlord: Landlord
     }
 
     return (
-        <Modal title={`Link a rental property to ${landlord.name}`} onClose={onClose}>
+        <Modal title={initialListingId ? `Set the split for ${landlord.name}` : `Link a rental property to ${landlord.name}`} onClose={onClose}>
             <form onSubmit={submit} className="space-y-4">
                 <Field label="Rental property">
                     <select className={inputCls} value={listingId} onChange={(e) => setListingId(e.target.value)} required>

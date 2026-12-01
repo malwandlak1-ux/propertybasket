@@ -1,5 +1,6 @@
 /**
- * Shared 6-step Create-Listing form used by Agency, Agent, and Landlord dashboards.
+ * Shared Create-Listing form used by Agency, Agent, and Landlord dashboards (6 steps,
+ * plus step 7 "Property owner & mandate" for agency and agent listings).
  *
  * Props are pre-filled by the calling page from the appropriate controller
  * (which scopes the new listing to the right owner: Agency or Landlord).
@@ -12,6 +13,7 @@
  *   provinces      — dropdown options
  *   showAgentSelect — render the "Assign to agent" field (true for agency, false otherwise)
  *   ownerLabel     — appears in the header (e.g. "Sandton Realty", "Sipho Dlamini", "Thandi Mokoena")
+ *   owners         — the agency's property owners, for step 7 (omit to hide step 7, e.g. for landlords)
  */
 import { useMemo, useState } from 'react';
 import { Link, useForm } from '@inertiajs/react';
@@ -55,7 +57,15 @@ export type ListingFormInitial = {
     negotiator_protocol?: boolean;
     primary_image?: string | null;     // existing URL
     gallery_images?: string[];          // existing URLs
+    owner_id?: string;
+    mandate_type?: string;
+    mandate_kind?: string;
+    mandate_start?: string;
+    mandate_end?: string;
+    mandate_document_name?: string | null;
 };
+
+export type OwnerOption = { id: number; name: string; detail: string | null };
 
 type Props = {
     submitUrl: string;
@@ -69,6 +79,8 @@ type Props = {
     /** When provided, the form is in edit mode and these fill the initial state. */
     initial?: ListingFormInitial;
     mode?: 'create' | 'edit';
+    /** The agency's property owners. When given, step 7 (owner & mandate) is shown. */
+    owners?: OwnerOption[];
 };
 
 export default function ListingForm({
@@ -82,7 +94,9 @@ export default function ListingForm({
     showAgentSelect = false,
     initial,
     mode = 'create',
+    owners,
 }: Props) {
+    const showOwner = owners !== undefined;
     const existingPrimary  = initial?.primary_image ?? null;
     const existingGallery  = initial?.gallery_images ?? [];
 
@@ -111,6 +125,15 @@ export default function ListingForm({
         gallery_images: File[];
         negotiator_protocol: boolean;
         agent_id: string;
+        owner_id: string;
+        owner_name: string;
+        owner_email: string;
+        owner_phone: string;
+        mandate_type: string;
+        mandate_kind: string;
+        mandate_start: string;
+        mandate_end: string;
+        mandate_document: File | null;
     }>({
         listing_type:        initial?.listing_type        ?? '',
         title:               initial?.title               ?? '',
@@ -138,7 +161,17 @@ export default function ListingForm({
         gallery_images:      [],
         negotiator_protocol: initial?.negotiator_protocol ?? false,
         agent_id:            '',
+        owner_id:            initial?.owner_id ?? '',
+        owner_name:          '',
+        owner_email:         '',
+        owner_phone:         '',
+        mandate_type:        initial?.mandate_type ?? '',
+        mandate_kind:        initial?.mandate_kind ?? '',
+        mandate_start:       initial?.mandate_start ?? '',
+        mandate_end:         initial?.mandate_end ?? '',
+        mandate_document:    null,
     });
+    const [ownerMode, setOwnerMode] = useState<'existing' | 'new'>(initial?.owner_id || (owners?.length ?? 0) > 0 ? 'existing' : 'new');
 
     const [customAmenityInput, setCustomAmenityInput] = useState('');
 
@@ -193,7 +226,11 @@ export default function ListingForm({
         const shouldSendUnits = d.listing_structure === 'multi_unit'
             && d.listing_type === 'long_term_rent'
             && d.units.some(hasUnitContent);
-        return shouldSendUnits ? d : { ...d, units: [] };
+        const out = shouldSendUnits ? d : { ...d, units: [] };
+        // Step 7: send either the picked owner or the new owner's details, never both.
+        return ownerMode === 'existing'
+            ? { ...out, owner_name: '', owner_email: '', owner_phone: '' }
+            : { ...out, owner_id: '' };
     });
 
     function submit(e: React.FormEvent) {
@@ -465,6 +502,79 @@ export default function ListingForm({
                     </div>
                 )}
             </Step>
+
+            {/* Step 7 — private: never shown on the published listing */}
+            {showOwner && (
+                <Step n={7} title="Property Owner & Mandate" subtitle="Who gave you the mandate, and its terms. Kept private between you and the agency: it never appears on the published listing.">
+                    <div className="flex gap-2 mb-4">
+                        <TypeButton active={ownerMode === 'existing'} onClick={() => setOwnerMode('existing')} label="Existing owner" />
+                        <TypeButton active={ownerMode === 'new'} onClick={() => setOwnerMode('new')} label="New owner" />
+                    </div>
+
+                    {ownerMode === 'existing' ? (
+                        <Field label="Property owner" error={errors.owner_id}>
+                            <select value={data.owner_id} onChange={(e) => setData('owner_id', e.target.value)} className={inputCls}>
+                                <option value="">{(owners?.length ?? 0) > 0 ? 'Select the owner…' : 'No owners yet: choose “New owner”'}</option>
+                                {owners?.map((o) => <option key={o.id} value={o.id}>{o.name}{o.detail ? ` · ${o.detail}` : ''}</option>)}
+                            </select>
+                        </Field>
+                    ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                            <Field label="Owner’s full name *" error={errors.owner_name}>
+                                <input value={data.owner_name} onChange={(e) => setData('owner_name', e.target.value)} className={inputCls} placeholder="As on the mandate" />
+                            </Field>
+                            <Field label="Phone" error={errors.owner_phone}>
+                                <input value={data.owner_phone} onChange={(e) => setData('owner_phone', e.target.value)} className={inputCls} placeholder="082 123 4567" />
+                            </Field>
+                            <Field label="Email" error={errors.owner_email}>
+                                <input type="email" value={data.owner_email} onChange={(e) => setData('owner_email', e.target.value)} className={inputCls} placeholder="owner@email.co.za" />
+                            </Field>
+                        </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-4">
+                        <Field label="Mandate *" error={errors.mandate_kind}>
+                            <select value={data.mandate_kind} onChange={(e) => setData('mandate_kind', e.target.value)} className={inputCls}>
+                                <option value="">Select…</option>
+                                <option value="sole">Sole (exclusive)</option>
+                                <option value="open">Open</option>
+                            </select>
+                        </Field>
+                        <Field label="Mandate for" error={errors.mandate_type}>
+                            <select value={data.mandate_type} onChange={(e) => setData('mandate_type', e.target.value)} className={inputCls}>
+                                <option value="">{isSale ? 'Sale' : isRent ? 'Rental management' : 'Select…'} (default)</option>
+                                {isSale ? <>
+                                    <option value="sale">Sale</option>
+                                    <option value="sale_and_rental">Sale and rental</option>
+                                </> : <>
+                                    <option value="rental_management">Rental management</option>
+                                    <option value="letting_only">Letting only (no management)</option>
+                                    <option value="sale_and_rental">Sale and rental</option>
+                                </>}
+                            </select>
+                        </Field>
+                        <Field label="Start date" error={errors.mandate_start}>
+                            <input type="date" value={data.mandate_start} onChange={(e) => setData('mandate_start', e.target.value)} className={inputCls} />
+                        </Field>
+                        <Field label="Expiry date *" error={errors.mandate_end}>
+                            <input type="date" value={data.mandate_end} min={data.mandate_start || undefined} onChange={(e) => setData('mandate_end', e.target.value)} className={inputCls} />
+                        </Field>
+                    </div>
+
+                    <div className="mt-4">
+                        <Field label="Signed mandate (PDF or photo, max 10 MB)" error={errors.mandate_document}>
+                            {initial?.mandate_document_name && ! data.mandate_document && (
+                                <p className="text-[11.5px] text-ink-500 mb-2">On file: <b>{initial.mandate_document_name}</b>. Pick a file to replace it.</p>
+                            )}
+                            <input type="file" accept=".pdf,image/jpeg,image/png" onChange={(e) => setData('mandate_document', e.target.files?.[0] ?? null)} className={fileCls} />
+                            {data.mandate_document && <p className="text-[11px] text-success mt-1">✓ {data.mandate_document.name}</p>}
+                        </Field>
+                        <p className="text-[11.5px] text-ink-500 mt-2">
+                            The owner appears under <b>Property Owners</b> for you and the agency. The agency sets the commission split between owner, agency and agent.
+                        </p>
+                    </div>
+                </Step>
+            )}
 
             {/* Submit */}
             {Object.keys(errors).length > 0 && (

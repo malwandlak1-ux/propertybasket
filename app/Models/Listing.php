@@ -87,6 +87,12 @@ class Listing extends Model
         return $this->belongsTo(ManagedLandlord::class);
     }
 
+    /** The owner's mandate for this listing. Private: never part of a public listing. */
+    public function mandate(): \Illuminate\Database\Eloquent\Relations\HasOne
+    {
+        return $this->hasOne(ListingMandate::class);
+    }
+
     public function units(): HasMany
     {
         return $this->hasMany(ListingUnit::class);

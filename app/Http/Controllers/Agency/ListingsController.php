@@ -6,6 +6,7 @@ use App\Http\Controllers\Agency\Concerns\ResolvesAgency;
 use App\Http\Controllers\Controller;
 use App\Models\Listing;
 use App\Models\ListingUnit;
+use App\Services\Agency\OwnerMandateCapture;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -54,6 +55,7 @@ class ListingsController extends Controller
                 'id' => $a->id, 'name' => $a->name, 'email' => $a->email,
             ])->values(),
             'amenities' => self::AMENITY_GROUPS,
+            'owners'    => OwnerMandateCapture::ownerOptions($agency),
             'property_types' => [
                 ['value' => 'apartment',  'label' => 'Apartment'],
                 ['value' => 'house',      'label' => 'House'],
@@ -112,7 +114,7 @@ class ListingsController extends Controller
             'gallery_images.*'    => ['image', 'max:5120'],
             'negotiator_protocol' => ['nullable', 'boolean'],
             'agent_id'            => ['nullable', 'integer', 'exists:users,id'],
-        ]);
+        ] + OwnerMandateCapture::rules($agency, true), OwnerMandateCapture::messages());
 
         // Build the listing record
         $listing = DB::transaction(function () use ($data, $agency, $request) {
@@ -183,6 +185,8 @@ class ListingsController extends Controller
             }
 
             $listing->save();
+            app(OwnerMandateCapture::class)->capture($agency, $listing, $request, $request->user());
+
             return $listing;
         });
 

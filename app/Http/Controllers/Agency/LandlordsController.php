@@ -13,6 +13,7 @@ use Carbon\CarbonImmutable;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -103,6 +104,15 @@ class LandlordsController extends Controller
                 'name' => $l->name,
                 'email' => $l->email,
                 'phone' => $l->phone,
+                'mandate' => [
+                    'type' => $l->mandate_type,
+                    'type_label' => ManagedLandlord::MANDATE_TYPES[$l->mandate_type] ?? null,
+                    'kind' => $l->mandate_kind,
+                    'start' => $l->mandate_start?->toDateString(),
+                    'end' => $l->mandate_end?->toDateString(),
+                    'end_label' => $l->mandate_end?->format('d M Y'),
+                    ...$l->mandateStatus(),
+                ],
                 'has_banking' => $l->hasBankingDetails(),
                 'bank_name' => $l->bank_name,
                 'bank_account_holder' => $l->bank_account_holder,
@@ -173,6 +183,11 @@ class LandlordsController extends Controller
             'history' => $history,
             'recent_payouts' => $recent,
             'current_month' => $monthStart->format('F Y'),
+            'mandate_types' => ManagedLandlord::MANDATE_TYPES,
+            'mandates' => [
+                'expiring' => $landlordPayload->where('mandate.status', 'expiring')->count(),
+                'expired' => $landlordPayload->where('mandate.status', 'expired')->count(),
+            ],
         ]);
     }
 
@@ -183,16 +198,21 @@ class LandlordsController extends Controller
         $data['agency_id'] = $agency->id;
         ManagedLandlord::create($data);
 
-        return back()->with('success', 'Landlord added.');
+        return back()->with('success', 'Property owner added.');
     }
 
     public function updateLandlord(Request $request, ManagedLandlord $managedLandlord): RedirectResponse
     {
         $agency = $this->resolveAgency($request);
         abort_unless($managedLandlord->agency_id === $agency->id, 403);
-        $managedLandlord->update($this->validateLandlord($request));
+        $data = $this->validateLandlord($request);
+        // The full account number is never sent to the browser: a blank field on edit keeps the saved one.
+        if (blank($data['bank_account_number'] ?? null)) {
+            unset($data['bank_account_number']);
+        }
+        $managedLandlord->update($data);
 
-        return back()->with('success', 'Landlord updated.');
+        return back()->with('success', 'Property owner updated.');
     }
 
     public function destroyLandlord(Request $request, ManagedLandlord $managedLandlord): RedirectResponse
@@ -208,7 +228,7 @@ class LandlordsController extends Controller
         ]);
         $managedLandlord->delete();
 
-        return back()->with('success', 'Landlord removed.');
+        return back()->with('success', 'Property owner removed.');
     }
 
     public function linkProperty(Request $request): RedirectResponse
@@ -224,7 +244,7 @@ class LandlordsController extends Controller
 
         $sum = $data['landlord_split_percent'] + $data['agency_split_percent'] + $data['agent_split_percent'];
         if (abs($sum - 100) > 0.01) {
-            return back()->with('error', 'The landlord, agency and agent split must add up to 100%.');
+            return back()->with('error', 'The owner, agency and agent split must add up to 100%.');
         }
 
         $landlord = ManagedLandlord::where('agency_id', $agency->id)->findOrFail($data['managed_landlord_id']);
@@ -240,7 +260,7 @@ class LandlordsController extends Controller
             'agent_split_percent' => $data['agent_split_percent'],
         ]);
 
-        return back()->with('success', 'Property linked to landlord.');
+        return back()->with('success', 'Property linked to owner.');
     }
 
     public function unlinkProperty(Request $request, Listing $listing): RedirectResponse
@@ -325,9 +345,9 @@ class LandlordsController extends Controller
             return back()->with('error', 'Nothing to pay — no linked properties with a current lease this month (or all already paid).');
         }
 
-        $msg = "Landlord batch run: {$created} paid";
+        $msg = "Owner payment batch run: {$created} paid";
         if ($pending > 0) {
-            $msg .= ", {$pending} held (landlord has no banking details captured)";
+            $msg .= ", {$pending} held (owner has no banking details captured)";
         }
 
         return back()->with('success', $msg . '.');
@@ -354,6 +374,10 @@ class LandlordsController extends Controller
             'name' => ['required', 'string', 'max:160'],
             'email' => ['nullable', 'email', 'max:180'],
             'phone' => ['nullable', 'string', 'max:40'],
+            'mandate_type' => ['nullable', Rule::in(array_keys(ManagedLandlord::MANDATE_TYPES))],
+            'mandate_kind' => ['nullable', Rule::in(array_keys(ManagedLandlord::MANDATE_KINDS))],
+            'mandate_start' => ['nullable', 'date'],
+            'mandate_end' => ['nullable', 'date', 'after_or_equal:mandate_start'],
             'bank_name' => ['nullable', 'string', 'max:120'],
             'bank_account_holder' => ['nullable', 'string', 'max:160'],
             'bank_account_number' => ['nullable', 'string', 'max:40'],

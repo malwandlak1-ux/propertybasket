@@ -18,11 +18,17 @@ type Property = {
     agent_due: number;
     paid_this_month: boolean;
 };
+type Mandate = {
+    type: string | null; type_label: string | null; kind: 'sole' | 'open' | null;
+    start: string | null; end: string | null; end_label: string | null;
+    status: 'none' | 'active' | 'expiring' | 'expired'; days_left: number | null;
+};
 type Landlord = {
     id: number;
     name: string;
     email: string | null;
     phone: string | null;
+    mandate: Mandate;
     has_banking: boolean;
     bank_name: string | null;
     bank_account_holder: string | null;
@@ -47,6 +53,8 @@ type Props = {
     history: HistoryPoint[];
     recent_payouts: Payout[];
     current_month: string;
+    mandate_types: Record<string, string>;
+    mandates: { expiring: number; expired: number };
 };
 type Shared = { flash?: { success?: string | null; error?: string | null } };
 
@@ -54,15 +62,16 @@ function fmtMoney(n: number): string {
     return 'R ' + Math.round(n || 0).toLocaleString('en-ZA');
 }
 
-export default function Landlords({ agency, landlords, totals, available_listings, history, recent_payouts, current_month }: Props) {
+export default function Landlords({ agency, landlords, totals, available_listings, history, recent_payouts, current_month, mandate_types, mandates }: Props) {
     const { flash } = usePage<Shared>().props;
     const [addOpen, setAddOpen] = useState(false);
+    const [editing, setEditing] = useState<Landlord | null>(null);
     const [linkFor, setLinkFor] = useState<Landlord | null>(null);
     const [running, setRunning] = useState(false);
 
     function runBatch() {
         if (running) return;
-        if (! confirm(`Run the landlord payment batch for ${current_month}? This records payouts to landlords and the agency/agent split for every linked property with a current lease.`)) return;
+        if (! confirm(`Run the owner payment batch for ${current_month}? This records payouts to property owners and the agency/agent split for every linked property with a current lease.`)) return;
         setRunning(true);
         router.post('/agency/landlords/run-payout', {}, { preserveScroll: true, onFinish: () => setRunning(false) });
     }
@@ -70,14 +79,14 @@ export default function Landlords({ agency, landlords, totals, available_listing
     const maxRent = Math.max(1, ...history.map((h) => h.rent));
 
     return (
-        <AgencyLayout agencyName={agency.name} crumb="Landlords">
-            <Head title="Landlords" />
+        <AgencyLayout agencyName={agency.name} crumb="Property Owners">
+            <Head title="Property Owners" />
             <section className="px-4 sm:px-7 py-6">
                 <PageHeader
-                    title="Managed Landlords"
-                    subtitle={<>Landlords who appointed you to manage their rentals · payouts &amp; splits for {current_month}</>}
+                    title="Property Owners"
+                    subtitle={<>Owners who gave you a mandate to market or manage their property · payouts &amp; splits for {current_month}</>}
                     actions={<>
-                        <button onClick={() => setAddOpen(true)} className={btnOutline}>+ Add landlord</button>
+                        <button onClick={() => setAddOpen(true)} className={btnOutline}>+ Add owner</button>
                         <button onClick={runBatch} disabled={running} className={btnPrimary}>
                             {running ? 'Running…' : 'Run payment batch'}
                         </button>
@@ -85,12 +94,19 @@ export default function Landlords({ agency, landlords, totals, available_listing
                 />
 
                 <FlashBanners flash={flash} />
+                {(mandates.expired > 0 || mandates.expiring > 0) && (
+                    <div className="mb-4 rounded-2xl bg-warning/10 border border-warning/30 px-5 py-3 text-[13px] text-ink-800">
+                        <b>Mandates need attention:</b>{' '}
+                        {[mandates.expired > 0 && `${mandates.expired} expired`, mandates.expiring > 0 && `${mandates.expiring} expiring in the next 30 days`].filter(Boolean).join(' · ')}.
+                        Renew them with the owner, then update the dates with Edit.
+                    </div>
+                )}
 
                 <SummaryStrip
                     title="Payout Summary"
                     subtitle={`${current_month} · split of rent under management`}
                     cells={[
-                        { label: 'Due to Landlords', value: fmtMoney(totals.landlord_due), sub: `${landlords.length} landlord${landlords.length === 1 ? '' : 's'}` },
+                        { label: 'Due to Owners', value: fmtMoney(totals.landlord_due), sub: `${landlords.length} owner${landlords.length === 1 ? '' : 's'}` },
                         { label: 'Agency Commission', value: fmtMoney(totals.agency_due), sub: 'Agency share of rent', tone: 'success' },
                         { label: 'Agent Commission', value: fmtMoney(totals.agent_due), sub: 'Agent share of rent', tone: 'muted' },
                         { label: 'Properties', value: String(totals.properties), sub: 'Under management', tone: 'muted' },
@@ -102,10 +118,10 @@ export default function Landlords({ agency, landlords, totals, available_listing
                     <div className="flex items-center justify-between mb-4">
                         <div>
                             <h2 className="text-base font-semibold">Rental Performance</h2>
-                            <p className="text-[12px] text-ink-500">Rent under management, split by landlord / agency / agent · last 6 months</p>
+                            <p className="text-[12px] text-ink-500">Rent under management, split by owner / agency / agent · last 6 months</p>
                         </div>
                         <div className="hidden sm:flex items-center gap-3 text-[11px] text-ink-500">
-                            <span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-brand-600" /> Landlord</span>
+                            <span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-brand-600" /> Owner</span>
                             <span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-brand-300" /> Agency</span>
                             <span className="flex items-center gap-1.5"><i className="w-2.5 h-2.5 rounded-sm bg-ink-300" /> Agent</span>
                         </div>
@@ -131,10 +147,10 @@ export default function Landlords({ agency, landlords, totals, available_listing
                     </div>
                 </div>
 
-                {/* Landlords */}
+                {/* Property owners */}
                 {landlords.length === 0 ? (
                     <div className="bg-white rounded-2xl border border-ink-200/60 shadow-soft p-10 text-center text-ink-500 text-[14px]">
-                        No managed landlords yet. Click <b>Add landlord</b> to capture one and link a rental property.
+                        No property owners yet. Click <b>Add owner</b> to capture one with their mandate and link a rental property.
                     </div>
                 ) : (
                     <div className="space-y-4">
@@ -146,6 +162,7 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                         <p className="text-[12.5px] text-ink-500 mt-0.5">
                                             {l.email || 'no email'} · {l.phone || 'no tel'}
                                         </p>
+                                        <MandateLine m={l.mandate} />
                                         <p className="text-[12px] mt-1">
                                             {l.has_banking
                                                 ? <span className="text-success font-semibold">Banking ✓ {l.bank_name} {l.bank_account_masked}</span>
@@ -153,6 +170,7 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                         </p>
                                     </div>
                                     <div className="flex items-center gap-2">
+                                        <button onClick={() => setEditing(l)} className="mr-2 px-3.5 py-1.5 text-[12px] rounded-full border border-ink-300 font-semibold hover:bg-ink-50 transition">Edit</button>
                                         <span className="text-[12px] text-ink-500">Due this month</span>
                                         <span className="text-[15px] font-semibold tabular-nums text-brand-700">{fmtMoney(l.month_landlord_due)}</span>
                                         <button onClick={() => setLinkFor(l)} className="ml-2 px-3.5 py-1.5 text-[12px] rounded-full border border-ink-300 font-semibold hover:bg-ink-50 transition disabled:opacity-50" disabled={available_listings.length === 0}>
@@ -170,8 +188,8 @@ export default function Landlords({ agency, landlords, totals, available_listing
                                                 <tr className={thRowCls}>
                                                     <th className="py-2.5 pl-3 pr-3 font-semibold">Property</th>
                                                     <th className="py-2 px-3 font-semibold">Rent</th>
-                                                    <th className="py-2 px-3 font-semibold">Split L / Ag / Agt</th>
-                                                    <th className="py-2 px-3 font-semibold">Landlord</th>
+                                                    <th className="py-2 px-3 font-semibold">Split Owner / Ag / Agt</th>
+                                                    <th className="py-2 px-3 font-semibold">Owner</th>
                                                     <th className="py-2 px-3 font-semibold">Agency</th>
                                                     <th className="py-2 px-3 font-semibold">Agent</th>
                                                     <th className="py-2 pl-3 font-semibold text-right">Status</th>
@@ -216,16 +234,16 @@ export default function Landlords({ agency, landlords, totals, available_listing
 
                 {/* Recent payouts */}
                 {recent_payouts.length > 0 && (
-                    <SectionCard title="Payout History" subtitle="Landlord payment batches already run" flush className="mt-4">
+                    <SectionCard title="Payout History" subtitle="Owner payment batches already run" flush className="mt-4">
                         <div className="overflow-x-auto">
                             <table className="w-full min-w-[640px] text-[13px]">
                                 <thead>
                                     <tr className={thRowCls}>
                                         <th className="py-2.5 px-5 font-semibold">Month</th>
-                                        <th className="py-2.5 px-3 font-semibold">Landlord</th>
+                                        <th className="py-2.5 px-3 font-semibold">Owner</th>
                                         <th className="py-2.5 px-3 font-semibold">Property</th>
                                         <th className="py-2.5 px-3 font-semibold">Rent</th>
-                                        <th className="py-2.5 px-3 font-semibold">Landlord</th>
+                                        <th className="py-2.5 px-3 font-semibold">To owner</th>
                                         <th className="py-2.5 px-3 font-semibold">Agency</th>
                                         <th className="py-2.5 px-3 font-semibold">Agent</th>
                                         <th className="py-2.5 px-5 font-semibold text-right">Status</th>
@@ -255,7 +273,8 @@ export default function Landlords({ agency, landlords, totals, available_listing
                 )}
             </section>
 
-            {addOpen && <AddLandlordModal onClose={() => setAddOpen(false)} />}
+            {addOpen && <OwnerModal types={mandate_types} onClose={() => setAddOpen(false)} />}
+            {editing && <OwnerModal types={mandate_types} owner={editing} onClose={() => setEditing(null)} />}
             {linkFor && <LinkPropertyModal landlord={linkFor} listings={available_listings} onClose={() => setLinkFor(null)} />}
         </AgencyLayout>
     );
@@ -271,35 +290,86 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 const inputCls = 'w-full text-[14px] px-3.5 py-2.5 border border-ink-200 rounded-xl bg-white focus:outline-none focus:border-brand-300 focus:ring-4 focus:ring-brand-100 transition';
 
-function AddLandlordModal({ onClose }: { onClose: () => void }) {
+function MandateLine({ m }: { m: Mandate }) {
+    if (m.status === 'none') {
+        return <p className="text-[12px] mt-1 text-ink-400">No mandate captured. Click Edit to add it.</p>;
+    }
+    const badge = m.status === 'expired'
+        ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-danger/10 text-danger">EXPIRED</span>
+        : m.status === 'expiring'
+            ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-warning/15 text-warning">EXPIRES IN {m.days_left}D</span>
+            : null;
+    return (
+        <p className="text-[12px] mt-1 text-ink-600 flex flex-wrap items-center gap-1.5">
+            <span className="font-semibold">{m.kind ? (m.kind === 'sole' ? 'Sole' : 'Open') + ' mandate' : 'Mandate'}</span>
+            {m.type_label && <span>· {m.type_label}</span>}
+            {m.end_label ? <span>· until {m.end_label}</span> : <span>· no expiry date</span>}
+            {badge}
+        </p>
+    );
+}
+
+function OwnerModal({ owner, types, onClose }: { owner?: Landlord; types: Record<string, string>; onClose: () => void }) {
     const [form, setForm] = useState({
-        name: '', email: '', phone: '',
-        bank_name: '', bank_account_holder: '', bank_account_number: '', bank_branch_code: '', bank_account_type: '',
+        name: owner?.name ?? '', email: owner?.email ?? '', phone: owner?.phone ?? '',
+        mandate_type: owner?.mandate.type ?? '', mandate_kind: owner?.mandate.kind ?? '',
+        mandate_start: owner?.mandate.start ?? '', mandate_end: owner?.mandate.end ?? '',
+        bank_name: owner?.bank_name ?? '', bank_account_holder: owner?.bank_account_holder ?? '', bank_account_number: '',
+        bank_branch_code: owner?.bank_branch_code ?? '', bank_account_type: owner?.bank_account_type ?? '',
     });
     const [saving, setSaving] = useState(false);
+    const [errors, setErrors] = useState<Record<string, string>>({});
     const set = (k: string, v: string) => setForm((f) => ({ ...f, [k]: v }));
 
     function submit(e: FormEvent) {
         e.preventDefault();
         setSaving(true);
-        router.post('/agency/landlords', form, { preserveScroll: true, onSuccess: onClose, onFinish: () => setSaving(false) });
+        const opts = { preserveScroll: true, onSuccess: onClose, onError: (er: Record<string, string>) => setErrors(er), onFinish: () => setSaving(false) };
+        if (owner) router.patch(`/agency/landlords/${owner.id}`, form, opts);
+        else router.post('/agency/landlords', form, opts);
     }
 
     return (
-        <Modal title="Add managed landlord" onClose={onClose}>
+        <Modal title={owner ? `Edit ${owner.name}` : 'Add property owner'} onClose={onClose}>
             <form onSubmit={submit} className="space-y-4">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <Field label="Full name *"><input className={inputCls} value={form.name} onChange={(e) => set('name', e.target.value)} required /></Field>
                     <Field label="Phone"><input className={inputCls} value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="082 123 4567" /></Field>
                 </div>
-                <Field label="Email"><input type="email" className={inputCls} value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="landlord@email.co.za" /></Field>
+                <Field label="Email"><input type="email" className={inputCls} value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="owner@email.co.za" /></Field>
+
+                <div className="pt-2 border-t border-ink-100">
+                    <p className="text-[11px] uppercase tracking-wider text-ink-400 mb-3 mt-3">Mandate</p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <Field label="Mandate for">
+                            <select className={inputCls} value={form.mandate_type} onChange={(e) => set('mandate_type', e.target.value)}>
+                                <option value="">Select…</option>
+                                {Object.entries(types).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+                            </select>
+                        </Field>
+                        <Field label="Sole or open">
+                            <select className={inputCls} value={form.mandate_kind} onChange={(e) => set('mandate_kind', e.target.value)}>
+                                <option value="">Select…</option>
+                                <option value="sole">Sole mandate</option>
+                                <option value="open">Open mandate</option>
+                            </select>
+                        </Field>
+                        <Field label="Start date"><input type="date" className={inputCls} value={form.mandate_start} onChange={(e) => set('mandate_start', e.target.value)} /></Field>
+                        <Field label="Expiry date"><input type="date" className={inputCls} value={form.mandate_end} min={form.mandate_start || undefined} onChange={(e) => set('mandate_end', e.target.value)} /></Field>
+                    </div>
+                    {errors.mandate_end && <p className="text-[12px] text-danger mt-2">{errors.mandate_end}</p>}
+                    <p className="text-[11.5px] text-ink-500 mt-2">You’ll see a warning on this page 30 days before the mandate expires.</p>
+                </div>
 
                 <div className="pt-2 border-t border-ink-100">
                     <p className="text-[11px] uppercase tracking-wider text-ink-400 mb-3 mt-3">Banking details (used for payouts)</p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                         <Field label="Bank"><input className={inputCls} value={form.bank_name} onChange={(e) => set('bank_name', e.target.value)} /></Field>
                         <Field label="Account holder"><input className={inputCls} value={form.bank_account_holder} onChange={(e) => set('bank_account_holder', e.target.value)} /></Field>
-                        <Field label="Account number"><input className={inputCls} value={form.bank_account_number} onChange={(e) => set('bank_account_number', e.target.value)} /></Field>
+                        <Field label="Account number">
+                            <input className={inputCls} value={form.bank_account_number} onChange={(e) => set('bank_account_number', e.target.value)}
+                                placeholder={owner?.bank_account_masked ? `${owner.bank_account_masked} (leave blank to keep)` : ''} />
+                        </Field>
                         <Field label="Branch code"><input className={inputCls} value={form.bank_branch_code} onChange={(e) => set('bank_branch_code', e.target.value)} /></Field>
                         <Field label="Account type">
                             <select className={inputCls} value={form.bank_account_type} onChange={(e) => set('bank_account_type', e.target.value)}>
@@ -314,7 +384,7 @@ function AddLandlordModal({ onClose }: { onClose: () => void }) {
 
                 <div className="flex justify-end gap-2 pt-2">
                     <button type="button" onClick={onClose} className="px-4 py-2.5 text-[13px] rounded-full border border-ink-200 font-semibold hover:bg-ink-50">Cancel</button>
-                    <button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : 'Add landlord'}</button>
+                    <button type="submit" disabled={saving} className={btnPrimary}>{saving ? 'Saving…' : owner ? 'Save changes' : 'Add owner'}</button>
                 </div>
             </form>
         </Modal>
@@ -357,7 +427,7 @@ function LinkPropertyModal({ landlord, listings, onClose }: { landlord: Landlord
                 <div>
                     <p className="text-[12px] font-semibold text-ink-700 mb-1.5">Commission split (% of monthly rent)</p>
                     <div className="grid grid-cols-3 gap-3">
-                        <Field label="Landlord %"><input type="number" min="0" max="100" step="0.01" className={inputCls} value={landlordPct} onChange={(e) => setLandlordPct(e.target.value)} /></Field>
+                        <Field label="Owner %"><input type="number" min="0" max="100" step="0.01" className={inputCls} value={landlordPct} onChange={(e) => setLandlordPct(e.target.value)} /></Field>
                         <Field label="Agency %"><input type="number" min="0" max="100" step="0.01" className={inputCls} value={agencyPct} onChange={(e) => setAgencyPct(e.target.value)} /></Field>
                         <Field label="Agent %"><input type="number" min="0" max="100" step="0.01" className={inputCls} value={agentPct} onChange={(e) => setAgentPct(e.target.value)} /></Field>
                     </div>
@@ -366,7 +436,7 @@ function LinkPropertyModal({ landlord, listings, onClose }: { landlord: Landlord
                     </p>
                     {selected && Math.abs(sum - 100) < 0.01 && (
                         <div className="mt-3 rounded-lg bg-ink-50 border border-ink-100 p-3 text-[12.5px] text-ink-600">
-                            On {fmtMoney(selected.rent)} rent: landlord <b className="text-brand-600">{fmtMoney(selected.rent * Number(landlordPct) / 100)}</b>,
+                            On {fmtMoney(selected.rent)} rent: owner <b className="text-brand-600">{fmtMoney(selected.rent * Number(landlordPct) / 100)}</b>,
                             agency <b>{fmtMoney(selected.rent * Number(agencyPct) / 100)}</b>,
                             agent <b>{fmtMoney(selected.rent * Number(agentPct) / 100)}</b> per month.
                         </div>

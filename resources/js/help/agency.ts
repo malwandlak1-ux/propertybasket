@@ -174,15 +174,16 @@ export const AGENCY_GUIDES: Guide[] = [
     {
         id: 'landlords',
         category: 'Tenants & landlords',
-        title: 'Add a managed landlord and pay them',
-        summary: 'Landlords who appointed you to manage their rentals.',
+        title: 'Add a property owner, their mandate, and pay them',
+        summary: 'Owners who gave you a mandate to market or manage their property.',
         steps: [
-            'Go to Landlords and click + Add landlord. Enter their details and banking (used for payouts).',
-            'Click + Link property on the landlord and choose the rental, then set the split of rent between landlord, agency and agent (must total 100%).',
-            'Each month, click Run payment batch to record what is paid to each landlord and the agency and agent shares.',
+            'Go to Property Owners and click + Add owner. Enter their details, their mandate (what it covers, sole or open, start and expiry date) and banking (used for payouts).',
+            'The page warns you 30 days before a mandate expires. Click Edit on the owner to update the dates once it is renewed.',
+            'Click + Link property on the owner and choose the rental, then set the split of rent between owner, agency and agent (must total 100%).',
+            'Each month, click Run payment batch to record what is paid to each owner and the agency and agent shares.',
             'Payout History lists every batch already run.',
         ],
-        link: { label: 'Open Landlords', href: '/agency/landlords' },
+        link: { label: 'Open Property Owners', href: '/agency/landlords' },
     },
     {
         id: 'messages',

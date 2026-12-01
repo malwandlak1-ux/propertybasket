@@ -143,7 +143,7 @@ export default function AgencyLayout({ children, crumb = 'Dashboard', agencyName
     const team: NavItem[] = [
         { label: 'Agents', href: '/agency/agents', icon: ICON_AGENTS },
         { label: 'Tenants', href: '/agency/tenants', icon: ICON_TENANTS },
-        { label: 'Landlords', href: '/agency/landlords', icon: ICON_LANDLORDS },
+        { label: 'Property Owners', href: '/agency/landlords', icon: ICON_LANDLORDS },
         { label: 'Contractors', href: '/agency/contractors', icon: ICON_CONTRACTORS },
     ];
     const finance: NavItem[] = [

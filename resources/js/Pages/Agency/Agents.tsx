@@ -339,7 +339,7 @@ function Podium({ agent, rank }: { agent: Agent | undefined; rank: 1 | 2 | 3 }) 
 /** The ⋯ menu on an agent row. Rendered in a portal so the table's horizontal scroll can't clip it. */
 function AgentActions({ agent, onDelete }: { agent: Agent; onDelete: () => void }) {
     const btn = useRef<HTMLButtonElement>(null);
-    const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+    const [pos, setPos] = useState<{ top?: number; bottom?: number; right: number } | null>(null);
 
     useEffect(() => {
         if (!pos) return;
@@ -353,7 +353,9 @@ function AgentActions({ agent, onDelete }: { agent: Agent; onDelete: () => void 
     function toggle() {
         if (pos) { setPos(null); return; }
         const r = btn.current!.getBoundingClientRect();
-        setPos({ top: r.bottom + 6, right: window.innerWidth - r.right });
+        const right = window.innerWidth - r.right;
+        // Open upwards when there isn't room below (last rows of the table).
+        setPos(r.bottom + 110 > window.innerHeight ? { bottom: window.innerHeight - r.top + 6, right } : { top: r.bottom + 6, right });
     }
 
     return (
@@ -363,7 +365,7 @@ function AgentActions({ agent, onDelete }: { agent: Agent; onDelete: () => void 
             {pos && createPortal(
                 <>
                     <div className="fixed inset-0 z-40" onClick={() => setPos(null)} />
-                    <div role="menu" className="fixed z-50 min-w-[200px] bg-white rounded-xl border border-ink-200 shadow-lift py-1.5 text-[13px]" style={{ top: pos.top, right: pos.right }}>
+                    <div role="menu" className="fixed z-50 min-w-[200px] bg-white rounded-xl border border-ink-200 shadow-lift py-1.5 text-[13px]" style={{ top: pos.top, bottom: pos.bottom, right: pos.right }}>
                         {agent.email && (
                             <a role="menuitem" href={`mailto:${agent.email}`} className="block px-4 py-2 hover:bg-ink-50" onClick={() => setPos(null)}>Email {agent.name.split(' ')[0]}</a>
                         )}

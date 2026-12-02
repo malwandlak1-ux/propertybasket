@@ -15,7 +15,7 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('managed_landlords', function (Blueprint $t) {
+        if (! Schema::hasColumn('managed_landlords', 'user_id')) Schema::table('managed_landlords', function (Blueprint $t) {
             $t->foreignId('user_id')->nullable()->after('agency_id')->constrained('users')->nullOnDelete();
             $t->timestamp('invited_at')->nullable()->after('user_id');
             // Quotes at or below this total don't need the owner's approval (null = every quote does).
@@ -26,14 +26,14 @@ return new class extends Migration
             $t->string('bank_confirmation_name', 160)->nullable();
         });
 
-        Schema::table('maintenance_quotes', function (Blueprint $t) {
+        if (! Schema::hasColumn('maintenance_quotes', 'owner_status')) Schema::table('maintenance_quotes', function (Blueprint $t) {
             $t->string('owner_status', 12)->nullable();        // pending | approved | declined
             $t->timestamp('owner_sent_at')->nullable();
             $t->timestamp('owner_decided_at')->nullable();
             $t->text('owner_comment')->nullable();
         });
 
-        Schema::create('owner_expenses', function (Blueprint $t) {
+        if (! Schema::hasTable('owner_expenses')) Schema::create('owner_expenses', function (Blueprint $t) {
             $t->id();
             $t->foreignId('managed_landlord_id')->constrained('managed_landlords')->cascadeOnDelete();
             $t->foreignId('listing_id')->nullable()->constrained('listings')->nullOnDelete();
@@ -57,7 +57,7 @@ return new class extends Migration
 
         // Owner ↔ agent / agency message threads.
         Schema::table('conversations', function (Blueprint $t) {
-            $t->enum('type', ['agency_agent', 'landlord_tenant', 'landlord_contractor', 'agency_tenant', 'agent_lead', 'owner_agent'])->change();
+            $t->enum('type', ['agency_agent', 'landlord_tenant', 'landlord_contractor', 'agency_tenant', 'agent_lead', 'agent_contractor', 'agency_contractor', 'owner_agent'])->change();
         });
 
         // The Spatie role (the seeder does this on fresh installs).
@@ -69,7 +69,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('conversations', function (Blueprint $t) {
-            $t->enum('type', ['agency_agent', 'landlord_tenant', 'landlord_contractor', 'agency_tenant', 'agent_lead'])->change();
+            $t->enum('type', ['agency_agent', 'landlord_tenant', 'landlord_contractor', 'agency_tenant', 'agent_lead', 'agent_contractor', 'agency_contractor'])->change();
         });
         Schema::dropIfExists('owner_expenses');
         Schema::table('maintenance_quotes', function (Blueprint $t) {

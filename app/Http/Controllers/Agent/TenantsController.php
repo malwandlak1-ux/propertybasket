@@ -24,7 +24,8 @@ class TenantsController extends Controller
             ->where('agency_id', $agentRecord->agency_id)
             ->with([
                 'tenant:id,name,email,phone',
-                'listing:id,title,suburb,city,primary_image,monthly_rent',
+                'listing:id,title,suburb,city,primary_image,monthly_rent,managed_landlord_id',
+                'listing.managedLandlord:id,name,email,user_id,invited_at',
             ])
             ->orderByDesc('start_date')
             ->get();
@@ -81,6 +82,11 @@ class TenantsController extends Controller
             'end_date'       => $lease->end_date?->format('d M Y'),
             'lease_status'   => $lease->status,
             'days_to_expiry' => $daysToExpiry,
+            // The property owner (agency Property Owners) and their portal access.
+            'owner'          => ($o = $listing?->managedLandlord) ? [
+                'id' => $o->id, 'name' => $o->name, 'email' => $o->email,
+                'portal' => $o->user_id ? 'active' : ($o->invited_at ? 'invited' : 'none'),
+            ] : null,
         ];
     }
 

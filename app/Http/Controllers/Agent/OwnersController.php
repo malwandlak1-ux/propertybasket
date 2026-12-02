@@ -29,7 +29,10 @@ class OwnersController extends Controller
             ->orderByRaw('CASE WHEN expires_on IS NULL THEN 1 ELSE 0 END')->orderBy('expires_on')
             ->get();
 
-        $owners = ManagedLandlord::whereIn('id', $mandates->pluck('managed_landlord_id')->unique())->orderBy('name')->get()
+        $listingOwnerIds = \App\Models\Listing::where('agent_id', $me)->where('owner_type', \App\Models\Agency::class)
+            ->where('owner_id', $pivot->agency_id)->whereNotNull('managed_landlord_id')->pluck('managed_landlord_id');
+        $owners = ManagedLandlord::where('agency_id', $pivot->agency_id)
+            ->whereIn('id', $mandates->pluck('managed_landlord_id')->merge($listingOwnerIds)->unique())->orderBy('name')->get()
             ->map(fn (ManagedLandlord $o) => [
                 'id'       => $o->id,
                 'name'     => $o->name,

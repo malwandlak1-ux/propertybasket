@@ -129,6 +129,19 @@ class OwnerPortalTest extends TestCase
     }
 
     #[Test]
+    public function the_listing_agent_can_invite_an_owner_linked_before_mandates_existed(): void
+    {
+        ListingMandate::query()->delete(); // linked by the agency, no mandate captured
+
+        $this->actingAs($this->agent)->get('/agent/tenants')->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->where('active.0.owner.name', 'Thandi Mokoena')->where('active.0.owner.portal', 'none'));
+        $this->actingAs($this->agent)->get('/agent/owners')->assertOk()->assertInertia(fn (Assert $p) => $p
+            ->where('owners.0.name', 'Thandi Mokoena')->where('owners.0.mandates', []));
+        $this->actingAs($this->agent)->post("/owners/{$this->owner->id}/invite")->assertSessionHas('success');
+        $this->assertNotNull($this->owner->fresh()->invited_at);
+    }
+
+    #[Test]
     public function the_owner_reads_the_signed_mandate_but_cannot_change_it(): void
     {
         $user = $this->ownerLogin();

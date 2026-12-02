@@ -27,8 +27,9 @@ class InviteOwnerController extends Controller
         $isAdmin = $agency && ((int) $agency->user_id === (int) $user->id
             || ($user->hasRole('agency_admin') && AgencyAgent::where('agency_id', $agency->id)->where('user_id', $user->id)->exists()));
         $isTheirAgent = AgencyAgent::where('agency_id', $managedLandlord->agency_id)->where('user_id', $user->id)->where('status', 'active')->exists()
-            && ListingMandate::where('managed_landlord_id', $managedLandlord->id)
-                ->where(fn ($q) => $q->where('captured_by', $user->id)->orWhereHas('listing', fn ($l) => $l->where('agent_id', $user->id)))->exists();
+            && (ListingMandate::where('managed_landlord_id', $managedLandlord->id)
+                    ->where(fn ($q) => $q->where('captured_by', $user->id)->orWhereHas('listing', fn ($l) => $l->where('agent_id', $user->id)))->exists()
+                || \App\Models\Listing::where('managed_landlord_id', $managedLandlord->id)->where('agent_id', $user->id)->exists());
         abort_unless($isAdmin || $isTheirAgent, 404);
 
         if ($managedLandlord->user_id) {

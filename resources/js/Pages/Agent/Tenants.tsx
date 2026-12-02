@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Head } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import AgentLayout from '@/Layouts/AgentLayout';
 import RentalApplications, { AppRow } from '@/Components/RentalApplications';
+import { FlashBanners } from '@/Components/Dashboard/Charts';
+import { usePage } from '@inertiajs/react';
 
 type TenantRow = {
     lease_id: number;
@@ -19,6 +21,7 @@ type TenantRow = {
     end_date: string | null;
     lease_status: string;
     days_to_expiry: number | null;
+    owner: { id: number; name: string; email: string | null; portal: 'none' | 'invited' | 'active' } | null;
 };
 
 type Props = {
@@ -139,7 +142,38 @@ function TenantCard({ row, archived }: { row: TenantRow; archived: boolean }) {
                         )}
                     </div>
                 </div>
+
+                <OwnerLine row={row} />
             </div>
+        </div>
+    );
+}
+
+/** The property owner and their access to the Property Owner portal. */
+function OwnerLine({ row }: { row: TenantRow }) {
+    const o = row.owner;
+    function invite() {
+        if (!o) return;
+        const email = o.email || prompt(`Email address for ${o.name}:`) || '';
+        if (!email) return;
+        if (!confirm(`Invite ${o.name} (${email}) to the Property Owner portal? They'll see this property, their statements and signed mandate, and approve repair quotes.`)) return;
+        router.post(`/owners/${o.id}/invite`, { email }, { preserveScroll: true });
+    }
+    return (
+        <div className="mt-3 pt-3 border-t border-ink-100 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+            <div className="min-w-0">
+                <p className="text-ink-400 uppercase tracking-wider font-semibold text-[11px]">Property owner</p>
+                <p className="font-semibold text-[13px] mt-0.5 truncate">{o ? o.name : 'Not captured yet'}</p>
+            </div>
+            {!o ? (
+                row.listing_id && <Link href={`/agent/listings/${row.listing_id}/edit`} className="px-3 py-1.5 rounded-full border border-ink-300 font-semibold hover:bg-ink-50">Add owner</Link>
+            ) : o.portal === 'active' ? (
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-success/15 text-success">PORTAL ACTIVE</span>
+            ) : (
+                <button type="button" onClick={invite} className="px-3 py-1.5 rounded-full bg-brand-700 text-white font-semibold hover:bg-brand-800">
+                    {o.portal === 'invited' ? 'Resend invite' : 'Invite owner'}
+                </button>
+            )}
         </div>
     );
 }
@@ -165,6 +199,7 @@ export default function AgentTenants({ agent, active, archived, counts, applicat
             <Head title="Tenants" />
 
             <div className="px-4 sm:px-8 py-6 sm:py-7">
+                <FlashBanners flash={usePage<{ flash?: { success?: string | null; error?: string | null } }>().props.flash} />
                 <div className="flex flex-wrap items-end justify-between gap-3 mb-6 flex-wrap gap-3">
                     <div>
                         <h1 className="text-[28px] sm:text-[32px] leading-tight tracking-tight">Tenants</h1>
